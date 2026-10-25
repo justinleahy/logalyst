@@ -292,6 +292,14 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
     private(set) var reminders: [LogReminder] = []
     /// True when the user turned notifications off for the app in Settings.
     private(set) var isDenied = false
+    /// Whether reminders name the metric and say how it's going, which shows on the Lock Screen when previews are
+    /// on. Off by default, so a reminder says only that it's time to check in. On this device only.
+    var showsHealthDetails = UserDefaults.standard.bool(forKey: showsHealthDetailsKey) {
+        didSet {
+            defaults.set(showsHealthDetails, forKey: Self.showsHealthDetailsKey)
+            reschedule()
+        }
+    }
     /// Set when the user taps a reminder, so the app can open to the metric.
     var openedLink: DeepLink?
 
@@ -300,6 +308,7 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
     private static let logActionID = "log"
     private static let idPrefix = "logReminder-"
     private static let remindersKey = "logReminders"
+    private static let showsHealthDetailsKey = "logRemindersShowHealthDetails"
     /// Metrics with background delivery turned on, so it can be turned off once their last reminder goes.
     private static let deliveryKey = "logRemindersBackgroundDelivery"
     /// iOS keeps at most 64 pending notifications per app.
@@ -407,7 +416,7 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
     // MARK: Scheduling
 
     /// Today's progress toward a metric's daily target.
-    private struct Progress {
+    struct Progress {
         let total: Double
         let goal: Double
         let option: UnitOption
@@ -505,8 +514,10 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
                          progress: Progress?) -> UNNotificationRequest {
         let metric = reminder.metric!
         let content = UNMutableNotificationContent()
-        content.title = "Time to Log \(metric.name)"
-        content.body = message(for: reminder, at: date, lastLog: lastLog, progress: progress)
+        let text = Self.text(for: reminder, at: date, lastLog: lastLog, progress: progress,
+                             showsHealthDetails: showsHealthDetails)
+        content.title = text.title
+        content.body = text.body
         content.sound = .default
         content.threadIdentifier = Self.idPrefix + metric.id
         if quickLogAmount(for: metric) != nil {
@@ -519,11 +530,24 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
                                      trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
     }
 
+    static let privateTitle = "Logalyst Reminder"
+    static let privateBody = "Open Logalyst to check in."
+
+    /// A reminder's title and body. Unless the user asked for health details, they don't name the metric or say
+    /// how it's going, since they can show on the Lock Screen; a message the user wrote is shown either way.
+    static func text(for reminder: LogReminder, at date: Date, lastLog: Date?, progress: Progress?,
+                     showsHealthDetails: Bool) -> (title: String, body: String) {
+        let custom = reminder.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard showsHealthDetails, let metric = reminder.metric else {
+            return (privateTitle, custom.isEmpty ? privateBody : custom)
+        }
+        return ("Time to Log \(metric.name)", custom.isEmpty
+                ? message(for: reminder, at: date, lastLog: lastLog, progress: progress) : custom)
+    }
+
     /// Today's reminders for a daily target say how far there is to go; later days' can't know yet. Other metrics'
     /// say when they were last logged.
-    private func message(for reminder: LogReminder, at date: Date, lastLog: Date?, progress: Progress?) -> String {
-        let custom = reminder.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !custom.isEmpty { return custom }
+    private static func message(for reminder: LogReminder, at date: Date, lastLog: Date?, progress: Progress?) -> String {
         if let progress {
             let goal = progress.option.format(progress.goal)
             guard Calendar.current.isDateInToday(date) else { return "Your goal today is \(goal)." }
@@ -633,7 +657,7 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
             try await health.saveQuantity(metric, value: amount, option: option, date: .now)
         } catch {
             let content = UNMutableNotificationContent()
-            content.title = "Couldn't Log \(metric.name)"
+            content.title = showsHealthDetails ? "Couldn't Log \(metric.name)" : "Couldn't Log"
             content.body = error.healthMessage
             try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
         }

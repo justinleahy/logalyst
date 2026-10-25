@@ -466,8 +466,8 @@ final class HealthStore {
         let nutrientMetadata: [String: Any] = [HKMetadataKeyWasUserEntered: true, HKMetadataKeyFoodType: food.name]
         let samples = food.nutrients.keys.sorted().compactMap { id -> HKSample? in
             let value = food.amount(of: id)
-            guard value.isFinite, value >= 0, let metric = Metric.metric(id: id), case .quantity(let type, let options) = metric.kind,
-                  let unit = options.first else { return nil }
+            guard value.isFinite, value >= 0, let metric = Metric.metric(id: id),
+                  case .quantity(let type, let options) = metric.kind, let unit = options.first else { return nil }
             return HKQuantitySample(type: HKQuantityType(type), quantity: unit.quantity(fromDisplay: value),
                                     start: date, end: date, metadata: nutrientMetadata)
         }
@@ -581,8 +581,8 @@ final class HealthStore {
     }
 
     /// Entries logged by this app on iPhone or Apple Watch, newest first, starting from `start` and before `end`
-    /// when given. A nil limit reads them all. Samples another app tagged as ours are left out (see `isOwn`), so
-    /// with a limit, fewer may be returned.
+    /// when given. A nil limit reads them all. Samples another app tagged as ours are left out (see `isOwn`) and
+    /// don't count toward the limit, so up to `limit` of ours are returned however many of theirs there are.
     func recentEntries(of metrics: [Metric] = Metric.all, includingFoods: Bool = true, since start: Date? = nil,
                        before end: Date? = nil, limit: Int? = 200) async throws -> [LoggedEntry] {
         var ours = HKQuery.predicateForObjects(withMetadataKey: Self.entryMetadataKey)
@@ -593,11 +593,63 @@ final class HealthStore {
         }
         var types = Set(metrics.map(\.historyType))
         if includingFoods { types.insert(HKCorrelationType(.food)) }
-        let descriptor = HKSampleQueryDescriptor(
-            predicates: types.map { HKSamplePredicate.sample(type: $0, predicate: ours) },
-            sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
-            limit: limit)
-        return try await descriptor.result(for: store).filter(Self.isOwn).compactMap(entry(for:))
+        let page = { (bound: EntryPageBound?, limit: Int?) async throws -> [HKSample] in
+            let predicate = bound.map { NSCompoundPredicate(andPredicateWithSubpredicates: [ours, $0.predicate]) } ?? ours
+            let descriptor = HKSampleQueryDescriptor(
+                predicates: types.map { HKSamplePredicate.sample(type: $0, predicate: predicate) },
+                sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
+                limit: limit)
+            return try await descriptor.result(for: self.store)
+        }
+        guard let limit else { return try await page(nil, nil).filter(Self.isOwn).compactMap(entry(for:)) }
+        return try await Self.ownSamples(limit: limit, pageSize: max(limit, Self.entryPageSize), isOwn: Self.isOwn,
+                                         page: page).compactMap(entry(for:))
+    }
+
+    /// How many samples a limited read of entries asks Health for at a time, at least.
+    static let entryPageSize = 200
+
+    /// Where a page of entries ends, by start time.
+    enum EntryPageBound: Equatable {
+        /// At or before this time.
+        case through(Date)
+        /// Strictly before it.
+        case before(Date)
+        /// Exactly at it.
+        case at(Date)
+
+        var predicate: NSPredicate {
+            switch self {
+            case .through(let date): NSPredicate(format: "%K <= %@", HKPredicateKeyPathStartDate, date as NSDate)
+            case .before(let date): NSPredicate(format: "%K < %@", HKPredicateKeyPathStartDate, date as NSDate)
+            case .at(let date): NSPredicate(format: "%K == %@", HKPredicateKeyPathStartDate, date as NSDate)
+            }
+        }
+    }
+
+    /// Up to `limit` samples that pass `isOwn`, newest first. Health applies a limit before provenance can be
+    /// checked, so another app's tagged samples could fill a single read; this reads older pages, each of
+    /// `pageSize` sorted newest first, until enough are found or Health has no more. A page continues from the
+    /// last one's oldest start time, including it, so samples sharing it aren't skipped, and each sample is taken
+    /// once. If more than a page share one start time, they're read together and the next page starts before it.
+    static func ownSamples(limit: Int, pageSize: Int, isOwn: (HKSample) -> Bool,
+                           page: (EntryPageBound?, Int?) async throws -> [HKSample]) async throws -> [HKSample] {
+        var owned: [HKSample] = []
+        var seen: Set<UUID> = []
+        var bound: EntryPageBound?
+        while owned.count < limit {
+            let samples = try await page(bound, pageSize)
+            let new = samples.filter { seen.insert($0.uuid).inserted }
+            owned += new.filter(isOwn)
+            guard samples.count >= pageSize, let oldest = samples.last?.startDate else { break }
+            if new.isEmpty {
+                owned += try await page(.at(oldest), nil).filter { seen.insert($0.uuid).inserted && isOwn($0) }
+                bound = .before(oldest)
+            } else {
+                bound = .through(oldest)
+            }
+        }
+        return Array(owned.prefix(limit))
     }
 
     /// Per-day sums of a quantity metric from every source in Health (not just this app),

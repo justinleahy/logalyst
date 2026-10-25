@@ -31,6 +31,7 @@ struct LogRemindersView: View {
     }
 
     var body: some View {
+        @Bindable var reminders = reminders
         List {
             Section {
                 ForEach(reminders.reminders) { row(for: $0) }
@@ -48,6 +49,15 @@ struct LogRemindersView: View {
                         }
                         .font(.footnote)
                     }
+                }
+            }
+            if !reminders.reminders.isEmpty {
+                Section {
+                    Toggle("Show Health Details in Notifications", isOn: $reminders.showsHealthDetails)
+                } footer: {
+                    Text("Reminders name the metric and say how you're doing, such as progress toward a goal or "
+                         + "when you last logged. They appear on the Lock Screen when notification previews are on. "
+                         + "When this is off, reminders just ask you to check in.")
                 }
             }
         }
@@ -178,8 +188,13 @@ private struct LogReminderEditor: View {
             } header: {
                 Text("Message")
             } footer: {
-                Text("Shown in the notification. Leave it blank to show "
-                     + (hasDailyTarget ? "how far you are from today's goal." : "when you last logged \(metricName)."))
+                if reminders.showsHealthDetails {
+                    Text("Shown in the notification, including on the Lock Screen. Leave it blank to show "
+                         + (hasDailyTarget ? "how far you are from today's goal." : "when you last logged \(metricName)."))
+                } else {
+                    Text("Shown in the notification, including on the Lock Screen. Leave it blank for a reminder "
+                         + "that doesn't mention your health.")
+                }
             }
             if !isNew {
                 Section {
@@ -274,7 +289,8 @@ private struct LogReminderEditor: View {
     }
 
     private var defaultMessage: String {
-        hasDailyTarget ? "Progress toward today's goal" : "When it was last logged"
+        guard reminders.showsHealthDetails else { return LogReminders.privateBody }
+        return hasDailyTarget ? "Progress toward today's goal" : "When it was last logged"
     }
 
     /// Keeps the end time from falling before the start.

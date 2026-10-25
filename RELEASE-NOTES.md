@@ -75,6 +75,26 @@ sync.
   or iOS 27.2 beta Apple Health comparison was performed for C6/C7. The documentation check found no established
   equivalent of either complete workflow; it does not clear the hands-on release gate.
 
+## 1.1 (28) — Archived, not yet uploaded
+
+Prepared October 8, 2026. Includes everything in build 27 plus the three Low-severity fixes from the
+[October 8 follow-up security review](SECURITY-REVIEW.md#follow-up-review--october-8-2026): HealthKit history
+paging that counts only this app's entries toward the limit (LR-1), generic reminder notifications with a
+"Show Health Details in Notifications" opt-in (LR-2), and per-serving garbage ceilings on imported nutrition with
+no cap on totals (LR-3). The unit/HealthKit run passed **234 tests in 37 suites** on the iPhone 18 Pro simulator.
+
+- **Archive:** `build/testflight-1.1-28/Logalyst.xcarchive`, Release, 1.1 (28), `** ARCHIVE SUCCEEDED **`
+  (`build/testflight-1.1-28/archive.log`).
+- **Export: blocked.** `xcodebuild -exportArchive` failed with `No Accounts` / `No signing certificate "iOS
+  Distribution" found`; the keychain is missing the Xcode token for the Apple ID. Sign into Xcode › Settings ›
+  Accounts, then rerun the export and upload commands from the README with the `testflight-1.1-28` paths.
+- **CloudKit schema:** on October 8 a fresh `cktool` export showed `CD_Food.CD_millilitersPerServing` in
+  **neither** Development nor Production, so build 27 shipped with that gate open. The checked-in
+  `Config/CloudKit-1.1.ckdb` was imported into **Development** and verified by re-export
+  (`build/testflight-1.1-28/cloudkit/`). **Production still lacks the field**; deploy it from CloudKit Console's
+  **Deploy Schema Changes** before distributing build 28, then re-export Production to confirm.
+- Physical-device, iCloud round-trip, mixed-version and accessibility checks remain open.
+
 ## 1.1 (26) — TestFlight
 
 ### What to Test
