@@ -84,6 +84,15 @@ sync.
   or iOS 27.2 beta Apple Health comparison was performed for C6/C7. The documentation check found no established
   equivalent of either complete workflow; it does not clear the hands-on release gate.
 
+## 1.1 (30) — Archived, upload pending
+
+Archived October 25, 2026 (`build/testflight-1.1-30/Logalyst.xcarchive`) from commit `c2bd416`. Includes
+everything in build 29 plus the [iPhone Duo inner display layouts](#iphone-duo-inner-display--october-25-2026) and
+landscape support on iPhone. The unit and UI suites passed on the iPhone 18 Pro simulator before archiving. The
+upload failed with `Failed to Use Accounts`: the keychain has no Xcode token for the Apple ID. Sign into Xcode ›
+Settings › Accounts, then rerun the export from the README with the `testflight-1.1-30` paths. Build 29, uploaded
+earlier the same day, has the security follow-up fixes but not these layouts.
+
 ## 1.1 (28) — Archived, not yet uploaded
 
 Prepared October 8, 2026. Includes everything in build 27 plus the three Low-severity fixes from the

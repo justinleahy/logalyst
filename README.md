@@ -279,7 +279,9 @@ schema-file change.
 
 ### Preparing TestFlight 1.1
 
-The project uses version **1.1**, build **26**, for the iPhone app, Watch app and both widget extensions.
+The project uses version **1.1**, build **30**, for the iPhone app, Watch app and both widget extensions. Builds 26,
+27 and 29 were uploaded; build 28 was archived but not uploaded, and build 30 is archived with its upload pending a
+Xcode account sign-in (see [RELEASE-NOTES.md](RELEASE-NOTES.md#11-30--archived-upload-pending)).
 The commands below produced the already uploaded build 26 before C6/C7. For another upload, first use a new
 build number and artifact directory, complete the remaining checks, and verify the new volume field in the
 production schema. The previous archive/export commands were:
