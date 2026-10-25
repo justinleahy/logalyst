@@ -29,13 +29,16 @@ struct NutritionView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            // Today's water and food beside the nutrient totals on a wide screen, like iPhone Duo's inner display;
+            // one list everywhere else.
+            ColumnsView {
                 UnfinishedEditsSection { self.error = $0 }
                 hydrationSection
                 if !waterToday.isEmpty {
                     waterLogSection
                 }
                 foodSection
+            } trailing: {
                 nutrientSection("Nutrients", metrics: Self.food)
                 nutrientSection("Drinks", metrics: Self.drinks)
                 trendSection

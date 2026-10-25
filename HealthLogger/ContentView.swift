@@ -10,7 +10,7 @@ struct ContentView: View {
     /// The first time the app opens on this iPhone.
     @State private var onboarding = false
     @State private var tab = AppTab.log
-    @State private var logPath: [Metric] = []
+    @State private var logSelection: Metric?
 
     private enum AppTab { case log, nutrition, history, options }
 
@@ -18,11 +18,15 @@ struct ContentView: View {
         Group {
             if health.isAvailable {
                 TabView(selection: $tab) {
-                    Tab("Log", systemImage: "plus.circle", value: .log) { LogView(path: $logPath) }
+                    Tab("Log", systemImage: "plus.circle", value: .log) { LogView(selection: $logSelection) }
                     Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { NutritionView() }
                     Tab("History", systemImage: "clock", value: .history) { HistoryView() }
                     Tab("Options", systemImage: "gearshape", value: .options) { OptionsView() }
                 }
+                // A tab bar on iPhone; on a wide screen like iPhone Duo's inner display, one that can become a sidebar.
+                .tabViewStyle(.sidebarAdaptable)
+                // Lets each tab put a list beside its detail when the screen is wide enough.
+                .detectsWideLayout()
                 .onOpenURL(perform: open)
                 // Also checked on appear, for a tap that launched the app.
                 .onChange(of: reminders.openedLink, initial: true) { _, link in
@@ -86,7 +90,7 @@ struct ContentView: View {
         switch DeepLink(url: url) {
         case .log(let metric):
             tab = .log
-            logPath = [metric]
+            logSelection = metric
         case .nutrition:
             tab = .nutrition
         case nil:

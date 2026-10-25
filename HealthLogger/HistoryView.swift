@@ -7,15 +7,17 @@ struct HistoryView: View {
     @State private var entries: [LoggedEntry] = []
     @State private var loaded = false
     @State private var error: String?
+    @State private var selection: LoggedEntry?
 
     var body: some View {
-        NavigationStack {
+        // The list beside the entry on a wide screen, like iPhone Duo's inner display; a stack everywhere else.
+        SidebarDetailView(selection: $selection) {
             List {
                 UnfinishedEditsSection { self.error = $0 }
                 ForEach(groupedByDay, id: \.day) { group in
                     Section(group.day.formatted(date: .complete, time: .omitted)) {
                         ForEach(group.entries) { entry in
-                            NavigationLink(value: entry) { row(for: entry) }
+                            SidebarLink(value: entry, selection: $selection) { row(for: entry) }
                                 .logAgainActions(entry, in: health) { self.error = $0 }
                         }
                         .onDelete { offsets in delete(offsets.map { group.entries[$0] }) }
@@ -29,14 +31,6 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("History")
-            // Tied to the value rather than the row, so the list reloading after the edit saves doesn't pop it early.
-            .navigationDestination(for: LoggedEntry.self) { entry in
-                if let metric = entry.metric {
-                    EntryView(metric: metric, editing: entry)
-                } else if entry.food != nil {
-                    LogFoodView(editing: entry)
-                }
-            }
             .toolbar { EditButton() }
             .refreshable { await reload() }
             .task(id: health.changeCount) { await reload() }
@@ -49,6 +43,17 @@ struct HistoryView: View {
             } message: {
                 Text(error ?? "")
             }
+        } detail: { entry in
+            // Tied to the selection rather than the row, so the list reloading after the edit saves doesn't
+            // close it early.
+            if let metric = entry.metric {
+                EntryView(metric: metric, editing: entry, onSaved: { selection = nil }).id(entry)
+            } else if entry.food != nil {
+                LogFoodView(editing: entry, onSaved: { selection = nil }).id(entry)
+            }
+        } placeholder: {
+            ContentUnavailableView("No Entry Selected", systemImage: "clock",
+                                   description: Text("Choose an entry to change it."))
         }
     }
 

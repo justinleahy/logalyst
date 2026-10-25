@@ -6,6 +6,8 @@ struct EntryView: View {
     /// An entry to change. Health can't edit a sample, so saving logs the new values and then deletes this one
     /// (see `HealthStore.replace`).
     var editing: LoggedEntry?
+    /// Called after saving; pops this screen when nil.
+    var onSaved: (() -> Void)?
 
     @Environment(HealthStore.self) private var health
     @Environment(\.dismiss) private var dismiss
@@ -76,7 +78,7 @@ struct EntryView: View {
         } message: {
             Text(error ?? "")
         }
-        .incompleteEditAlert($incompleteEdit) { dismiss() }
+        .incompleteEditAlert($incompleteEdit) { finish() }
         .task { await prefill() }
     }
 
@@ -337,8 +339,12 @@ struct EntryView: View {
                 return
             }
             saved.toggle()
-            dismiss()
+            finish()
         }
+    }
+
+    private func finish() {
+        if let onSaved { onSaved() } else { dismiss() }
     }
 
     private func saveEntry() async throws {

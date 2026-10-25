@@ -10,6 +10,15 @@ iPhone and Watch apps and both widget targets. The confirmed UI results and rema
 below. These additions are not part of the previously uploaded build 26, and no new archive, upload, website
 publication or schema deployment is claimed here.
 
+### iPhone Duo inner display — October 25, 2026
+
+When the screen is wide enough (iPhone Duo unfolded, or any iPhone in landscape), Log, History and Options show
+their list beside the open screen, and Nutrition shows today's water and food beside the nutrient totals. Decided
+from the measured width, since iOS reports a compact size class on the inner display and `NavigationSplitView`
+collapses there. Checked in the iPhone Duo simulator on iOS 27.1 in both orientations, and the unit and UI suites
+passed on the iPhone 18 Pro simulator afterwards (234 and 24 tests, 3 UI tests skipped as usual); not yet checked
+on hardware.
+
 ### Verified in the unit/HealthKit run
 
 The passing cases cover volume conversions and compatible import bases; explicit zero versus omitted values;
