@@ -84,14 +84,23 @@ sync.
   or iOS 27.2 beta Apple Health comparison was performed for C6/C7. The documentation check found no established
   equivalent of either complete workflow; it does not clear the hands-on release gate.
 
-## 1.1 (30) — Archived, upload pending
+## 1.1 (30) — TestFlight
 
-Archived October 25, 2026 (`build/testflight-1.1-30/Logalyst.xcarchive`) from commit `c2bd416`. Includes
-everything in build 29 plus the [iPhone Duo inner display layouts](#iphone-duo-inner-display--october-25-2026) and
-landscape support on iPhone. The unit and UI suites passed on the iPhone 18 Pro simulator before archiving. The
-upload failed with `Failed to Use Accounts`: the keychain has no Xcode token for the Apple ID. Sign into Xcode ›
-Settings › Accounts, then rerun the export from the README with the `testflight-1.1-30` paths. Build 29, uploaded
-earlier the same day, has the security follow-up fixes but not these layouts.
+Archived and uploaded to App Store Connect on October 25, 2026 (`build/testflight-1.1-30/Logalyst.xcarchive`)
+from commit `c2bd416`. Includes everything in build 29 plus the
+[iPhone Duo inner display layouts](#iphone-duo-inner-display--october-25-2026) and landscape support on iPhone.
+The unit and UI suites passed on the iPhone 18 Pro simulator before archiving. The first upload attempt failed
+with `Failed to Use Accounts` because the keychain had no Xcode token for the Apple ID; it went through after
+signing into Xcode › Settings › Accounts (`build/testflight-1.1-30/export-failed-1.log`, then `export.log`).
+Build 29, uploaded earlier the same day, has the security follow-up fixes but not these layouts.
+
+### What to test on iPhone Duo
+
+- Unfold the phone on each tab: Log, History and Options should show their list beside the open screen, and
+  Nutrition two columns. Fold it, or hold any iPhone upright, and each should be a single stack again.
+- Pick a metric, save an entry, and check the detail pane returns to its placeholder and the list stays put.
+- Rotate while an entry is open: the selection is cleared when the layout changes between panes and a stack.
+- Any iPhone in landscape now gets the same two panes, since the choice is by width.
 
 ## 1.1 (28) — Archived, not yet uploaded
 
