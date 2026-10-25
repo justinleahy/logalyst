@@ -49,12 +49,11 @@ struct EntryView: View {
             }
 
             Section {
-                DatePicker(dateLabel, selection: $date,
-                           in: ...Date.now)
+                FittedDatePicker(title: dateLabel, selection: $date, range: .distantPast ... .now)
                 if isSymptom {
                     Toggle("Has Duration", isOn: $hasDuration)
                     if hasDuration {
-                        DatePicker("Ended", selection: $endDate, in: date...Date.now)
+                        FittedDatePicker(title: "Ended", selection: $endDate, range: date ... .now)
                     }
                 }
             }

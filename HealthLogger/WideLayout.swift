@@ -32,7 +32,7 @@ private struct WideLayoutDetector: ViewModifier {
     }
 }
 
-/// A list beside its detail on a wide screen; the list pushing the detail everywhere else.
+/// A list beside its detail, in equal halves, on a wide screen; the list pushing the detail everywhere else.
 ///
 /// `selection` drives both: a row sets it, and clearing it (such as after a save) shows the placeholder again
 /// or pops the detail. Rows are made with `SidebarLink`.
@@ -44,23 +44,36 @@ struct SidebarDetailView<Selection: Hashable, Sidebar: View, Detail: View, Place
     @Environment(\.isWideLayout) private var isWideLayout
     @State private var width: CGFloat = 0
 
-    /// Enough for the list's icons and names, leaving the detail form the larger share.
+    /// Half the width, so the two panes read as two phone screens side by side rather than a sidebar and its
+    /// detail. (iPhone Duo's inner display is two phone-width halves, less the floating tab bar.)
     private var sidebarWidth: CGFloat {
-        min(max(width * 0.42, 240), 320)
+        (width / 2).rounded(.down)
     }
 
     var body: some View {
         if isWideLayout {
             HStack(spacing: 0) {
-                NavigationStack { sidebar() }
-                    .frame(width: sidebarWidth)
+                // Each stack hands its content the floating tab bar's inset even when the stack isn't beside the
+                // bar, so the pane on the far side would lose 84 points for nothing. The stack beside the bar
+                // extends under it and keeps that inset on its outer edge; only the inner edges are ignored here.
+                NavigationStack {
+                    sidebar()
+                        .ignoresSafeArea(.container, edges: .trailing)
+                        // Two compact bars read as two phone screens, and the large title would truncate beside
+                        // the bar's inset.
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+                .frame(width: sidebarWidth)
                 Divider().ignoresSafeArea()
                 NavigationStack {
-                    if let selection {
-                        detail(selection)
-                    } else {
-                        placeholder()
+                    Group {
+                        if let selection {
+                            detail(selection)
+                        } else {
+                            placeholder()
+                        }
                     }
+                    .ignoresSafeArea(.container, edges: .leading)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -129,3 +142,33 @@ struct ColumnsView<Leading: View, Trailing: View>: View {
         }
     }
 }
+
+/// A date and time picker that puts its label above the controls when the row is too narrow for them side by
+/// side, such as in one of iPhone Duo's panes, instead of letting them overflow. (The compact picker claims to
+/// fit any width and then draws past it, so `ViewThatFits` can't tell; this measures the row instead.)
+struct FittedDatePicker: View {
+    let title: String
+    @Binding var selection: Date
+    var range: ClosedRange<Date> = .distantPast ... .distantFuture
+    @State private var width: CGFloat = 0
+
+    /// A row narrower than this can't hold the label and both pickers; the narrowest iPhones' rows are wider.
+    private static let minimumWidthBeside: CGFloat = 290
+
+    var body: some View {
+        Group {
+            if width < Self.minimumWidthBeside {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                    DatePicker(title, selection: $selection, in: range)
+                        .labelsHidden()
+                }
+            } else {
+                DatePicker(title, selection: $selection, in: range)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+

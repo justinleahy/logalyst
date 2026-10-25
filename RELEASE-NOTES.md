@@ -13,9 +13,12 @@ publication or schema deployment is claimed here.
 ### iPhone Duo inner display — October 25, 2026
 
 When the screen is wide enough (iPhone Duo unfolded, or any iPhone in landscape), Log, History and Options show
-their list beside the open screen, and Nutrition shows today's water and food beside the nutrient totals. Decided
-from the measured width, since iOS reports a compact size class on the inner display and `NavigationSplitView`
-collapses there. Checked in the iPhone Duo simulator on iOS 27.1 in both orientations, and the unit and UI suites
+their list beside the open screen in two equal halves, each with a compact title bar like a phone screen, and
+Nutrition shows today's water and food beside the nutrient totals. Decided from the measured width, since iOS
+reports a compact size class on the inner display and `NavigationSplitView` collapses there. Build 30's first
+version gave the list 42% and lost a further 84 points in one pane to the floating tab bar's inset, which each
+nested navigation stack hands its content whether or not it's beside the bar; the pane on the far side now ignores
+that inset, and a date picker row too narrow for its label stacks it above the pickers. Checked in the iPhone Duo simulator on iOS 27.1 in both orientations, and the unit and UI suites
 passed on the iPhone 18 Pro simulator afterwards (234 and 24 tests, 3 UI tests skipped as usual); not yet checked
 on hardware.
 

@@ -23,8 +23,6 @@ struct ContentView: View {
                     Tab("History", systemImage: "clock", value: .history) { HistoryView() }
                     Tab("Options", systemImage: "gearshape", value: .options) { OptionsView() }
                 }
-                // A tab bar on iPhone; on a wide screen like iPhone Duo's inner display, one that can become a sidebar.
-                .tabViewStyle(.sidebarAdaptable)
                 // Lets each tab put a list beside its detail when the screen is wide enough.
                 .detectsWideLayout()
                 .onOpenURL(perform: open)
