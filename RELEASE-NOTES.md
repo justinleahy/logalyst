@@ -87,6 +87,18 @@ sync.
   or iOS 27.2 beta Apple Health comparison was performed for C6/C7. The documentation check found no established
   equivalent of either complete workflow; it does not clear the hands-on release gate.
 
+## 1.1 (31) — Archived, upload pending
+
+Archived October 25, 2026 (`build/testflight-1.1-31/Logalyst.xcarchive`) from commit `9a614df`. Supersedes
+build 30's inner-display layout after the owner tried it on an iPhone Duo: the two panes are now equal halves with
+compact title bars, the pane away from the floating tab bar no longer loses 84 points to its inset, the list's
+title no longer truncates, and a too-narrow date row stacks its label (see
+[iPhone Duo inner display](#iphone-duo-inner-display--october-25-2026)). Checked in the iPhone Duo simulator in
+both landscape orientations; the unit and UI suites were not rerun for this change. Two upload attempts failed
+with `Failed to Use Accounts` (the keychain's Xcode token had lapsed again since build 30's upload;
+`export-failed-1.log`, `export-failed-2.log`). Sign into Xcode › Settings › Accounts, then rerun the export from
+the README with the `testflight-1.1-31` paths.
+
 ## 1.1 (30) — TestFlight
 
 Archived and uploaded to App Store Connect on October 25, 2026 (`build/testflight-1.1-30/Logalyst.xcarchive`)
