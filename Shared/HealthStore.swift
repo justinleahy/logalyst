@@ -137,6 +137,7 @@ final class HealthStore {
 
     private static let unitOverridesKey = "unitOverrides"
     /// Units the user picked in Options, as unit labels keyed by metric ID. Missing means automatic.
+    /// On the Watch, the units the iPhone shows, which it sends: see `sendUnits()`.
     private var unitOverrides = AppGroup.defaults.dictionary(forKey: unitOverridesKey) as? [String: String] ?? [:]
 
     private let store = HKHealthStore()
@@ -176,10 +177,20 @@ final class HealthStore {
 
     func loadPreferredUnits() async {
         let types = Set(Metric.all.flatMap(\.sampleTypes).compactMap { $0 as? HKQuantityType })
-        if let units = try? await store.preferredUnits(for: types) {
-            preferredUnits = units
+        do {
+            preferredUnits = try await store.preferredUnits(for: types)
+        } catch HKError.errorDatabaseInaccessible {
+            // Locked: the Watch keeps the units it has, rather than getting the region's.
+            return
+        } catch {
+            // Health hasn't been asked for access, so units follow the region.
         }
+        hasLoadedUnits = true
+        sendUnits()
     }
+
+    /// Whether automatic units are known, so they're safe to send to the Watch.
+    private var hasLoadedUnits = false
 
     /// The unit to show for a metric: the user's choice in Options, otherwise the automatic one.
     func unitOption(for metric: Metric) -> UnitOption? {
@@ -207,6 +218,32 @@ final class HealthStore {
     func setUnitOverride(_ option: UnitOption?, for metric: Metric) {
         unitOverrides[metric.id] = option?.label
         AppGroup.defaults.set(unitOverrides, forKey: Self.unitOverridesKey)
+        sendUnits()
+        didChange()
+    }
+
+    /// The label of the unit shown for each metric that has a choice, keyed by metric ID.
+    var shownUnits: [String: String] {
+        let metrics = Metric.all.filter { $0.unitOptions.count > 1 }
+        return Dictionary(uniqueKeysWithValues: metrics.compactMap { metric in
+            unitOption(for: metric).map { (metric.id, $0.label) }
+        })
+    }
+
+    /// Offers the Watch the units this iPhone shows, so its app, complications and controls use the same ones. Sends
+    /// automatic units too, since the Watch's own Health preferences or region can differ.
+    func sendUnits() {
+        #if os(iOS)
+        guard hasLoadedUnits else { return }
+        sync?.send(units: shownUnits)
+        #endif
+    }
+
+    /// Stores the units the iPhone sent.
+    func receiveUnits(_ units: [String: String]) {
+        guard units != unitOverrides else { return }
+        unitOverrides = units
+        AppGroup.defaults.set(units, forKey: Self.unitOverridesKey)
         didChange()
     }
 
@@ -269,9 +306,11 @@ final class HealthStore {
         #if os(watchOS)
         if let goals = remote.goals { NutritionGoals.receive(goals) }
         if let presets = remote.presets { receivePresets(presets) }
+        if let units = remote.units { receiveUnits(units) }
         #else
         sendGoals()
         sendPresets()
+        sendUnits()
         #endif
     }
 
@@ -294,6 +333,7 @@ final class HealthStore {
         customPresets = AppGroup.defaults.dictionary(forKey: Self.presetsKey) as? [String: [String: [Double]]] ?? [:]
         if let state = favoritesState { sync?.send(state) }
         sendPresets()
+        sendUnits()
         didChange()
     }
 

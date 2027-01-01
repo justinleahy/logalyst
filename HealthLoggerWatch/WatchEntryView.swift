@@ -14,7 +14,8 @@ struct WatchEntryView: View {
             switch metric.kind {
             case .quantity:
                 if let option = health.unitOption(for: metric) {
-                    QuantityEntry(metric: metric, option: option, onSave: save)
+                    // Starts over if the iPhone sends another unit, so an amount in one is never saved in the other.
+                    QuantityEntry(metric: metric, option: option, onSave: save).id(option)
                 }
             case .bloodPressure:
                 BloodPressureEntry(onSave: save)
@@ -74,7 +75,7 @@ private struct QuantityEntry: View {
     @State private var value: Double = 0
 
     var body: some View {
-        // The presets for the unit the Watch enters in, edited on the iPhone (or the built-in ones), smallest first.
+        // The presets for this unit, edited on the iPhone (or the built-in ones), smallest first.
         let presets = health.presets(for: metric, in: option)
         // Scrolls on the smallest watches when there are more than a row of presets.
         ScrollView {

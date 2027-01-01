@@ -76,7 +76,7 @@ Log reminders are scheduled by your iPhone itself, not sent from a server. They 
 notification previews in Settings. Refill reminders work the same way, and show the item's name and when it's
 expected to run out.
 
-Your favorites, daily goals and presets sync between your iPhone and Apple Watch directly over Apple's Watch
+Your favorites, daily goals, presets and units sync between your iPhone and Apple Watch directly over Apple's Watch
 connection. The Watch doesn't use iCloud for these.
 
 ## Camera

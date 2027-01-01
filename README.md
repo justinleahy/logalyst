@@ -21,15 +21,14 @@ iPhones that have used Logalyst before go straight to the app.
 - **Favorites:** swipe right on a metric (or touch and hold it on iPhone) to star it and pin it to the top of the
   Log list. Favorites sync between iPhone and Watch; if both change at once, the latest edit wins.
 - Units follow your Health app preferences (e.g. lb vs kg, mg/dL vs mmol/L) unless you pick one in the
-  **Options** tab, and you can switch per entry.
+  **Options** tab, and you can switch per entry. The iPhone sends the units it shows to the Watch, for its entry
+  screens, complications and controls.
 - Measurements like weight and blood pressure are prefilled with your last reading.
 - **Presets:** tap a preset amount on an entry screen to fill it in. Type an amount and tap *Save as Preset* to add
   your own (up to 6 per unit, for any number metric), touch and hold one to remove it, or restore the defaults.
   Presets are kept per unit, so a 330 mL preset doesn't show when you enter fl oz. The Water widget's buttons use
   your first water presets, and they're edited on the iPhone and sent to the Watch, which shows them as buttons
-  under the Digital Crown amount: tap one to fill it in, then turn the Crown or tap Save. The Watch shows the
-  presets for the unit it enters in (your Health app preference, or your region), which may differ from a unit you
-  picked in Options on the iPhone, since that choice isn't sent to the Watch.
+  under the Digital Crown amount: tap one to fill it in, then turn the Crown or tap Save.
 - **Nutrition** tab tracks today's water against a daily goal (with a progress ring and a
   list of today's water to tap and fix or swipe away), shows calories, macros, sugar, fiber, cholesterol, sodium and caffeine against daily
   targets or limits, and charts any intake metric over the last 7 days. Totals include data other apps
