@@ -22,6 +22,7 @@ enum AppGroup {
 enum DeepLink: Equatable {
     case log(Metric)
     case nutrition
+    case supplies
 
     private static let scheme = "healthlogger"
 
@@ -29,6 +30,7 @@ enum DeepLink: Equatable {
         switch self {
         case .log(let metric): URL(string: "\(Self.scheme)://log/\(metric.id)")!
         case .nutrition: URL(string: "\(Self.scheme)://nutrition")!
+        case .supplies: URL(string: "\(Self.scheme)://supplies")!
         }
     }
 
@@ -40,6 +42,8 @@ enum DeepLink: Equatable {
             self = .log(metric)
         case "nutrition":
             self = .nutrition
+        case "supplies":
+            self = .supplies
         default:
             return nil
         }

@@ -295,15 +295,15 @@ final class LogReminders: NSObject, UNUserNotificationCenterDelegate {
     /// Set when the user taps a reminder, so the app can open to the metric.
     var openedLink: DeepLink?
 
-    private nonisolated static let linkKey = "link"
+    nonisolated static let linkKey = "link"
     private nonisolated static let metricKey = "metric"
     private static let logActionID = "log"
     private static let idPrefix = "logReminder-"
     private static let remindersKey = "logReminders"
     /// Metrics with background delivery turned on, so it can be turned off once their last reminder goes.
     private static let deliveryKey = "logRemindersBackgroundDelivery"
-    /// iOS keeps at most 64 pending notifications per app.
-    private static let maxPending = 60
+    /// iOS keeps at most 64 pending notifications per app, and refill reminders use some.
+    private static let maxPending = 64 - RefillReminders.maxPending
 
     private let health: HealthStore
     private let center = UNUserNotificationCenter.current()
