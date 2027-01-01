@@ -620,6 +620,17 @@ final class HealthStore {
         return try await descriptor.result(for: store).first
     }
 
+    /// A metric's samples from any source since `start`, newest first, for the assistant's answers about readings
+    /// such as weight, which a scale's app may have saved.
+    func samples(of metric: Metric, since start: Date, limit: Int) async throws -> [HKSample] {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.sample(type: metric.historyType,
+                                 predicate: HKQuery.predicateForSamples(withStart: start, end: nil))],
+            sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
+            limit: limit)
+        return try await descriptor.result(for: store)
+    }
+
     /// Entries logged by this app on iPhone or Apple Watch, newest first, starting from `start` and before `end`
     /// when given. A nil limit reads them all. Samples another app tagged as ours are left out (see `isOwn`) and
     /// don't count toward the limit, so up to `limit` of ours are returned however many of theirs there are.

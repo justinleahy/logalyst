@@ -2,6 +2,25 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (36) — TestFlight
+
+Prepared on January 1, 2027. All 323 unit and HealthKit tests passed on iOS 27.0 before the saved-food tests
+were added; the 25 assistant logic tests (with those), the saved-food check against the on-device model and both
+assistant UI tests passed after. The assistant was used by hand in the iOS 27.0 simulator. The iOS 26.5
+simulator can't run the model on the build Mac, so iOS 26 and a physical iPhone still need checking.
+
+Ask Logalyst is an assistant you can talk to, at the top of the Log tab on iPhones with Apple Intelligence
+(iOS 26 or later). Say what to log and tap Log on the card it prepares, or ask how today, this week or this month
+is going. It runs on your iPhone: what you say and the health data it reads aren't sent anywhere or kept. The
+privacy policy has a new *Ask Logalyst* section saying so; no data handling changes otherwise.
+
+### What to Test
+
+- Log → ✦. Say "I drank 500 mL of water and I have a bad headache". Tap Log on both cards, then check History.
+- Say "log my weight" without a number. It should ask for it, and prepare a card only once you give one.
+- Ask "How am I doing today?" and "How much water did I drink this week?". Compare the cards with the Nutrition tab.
+- Say something with a unit other than yours ("I weigh 82 kilos"). The card should use the unit you wrote.
+
 ## 1.2 (35) — TestFlight
 
 Archived and uploaded to App Store Connect on January 1, 2027 from commit `2655a29` using Xcode 27.3.

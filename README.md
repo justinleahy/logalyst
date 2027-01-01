@@ -223,6 +223,19 @@ iPhones that have used Logalyst before go straight to the app.
 - Widgets read Health directly. While the phone is locked, Health can't be read, so they show the last values
   they read (daily totals reset at midnight). Logging from a widget asks you to unlock first.
 - Every Health sample is tagged `HKMetadataKeyWasUserEntered`, including readings you review and save from a tape.
+- **Ask Logalyst** (iOS 26 or later with Apple Intelligence on): tap ✦ at the top of the Log tab to talk to an
+  assistant. Say what to log ("I drank 500 mL of water and have a bad headache", "blood pressure 120 over 80",
+  "2 servings of oatmeal for breakfast" for a saved food) and it prepares a card for each entry; nothing is saved
+  until you tap *Log* on the card, and *Dismiss* drops it. Ask what's recorded ("How am I doing today?", "How much
+  water did I drink this week?", "How's my weight trending this month?") and it answers with a card of today's
+  intake against your goals, a metric's daily totals, or its latest readings, read from Health (every app's
+  data, like the Nutrition tab). Apple Intelligence's on-device model only chooses what to do. The amounts,
+  totals and averages are worked out by the app, and an entry is only prepared from what you wrote: an amount or
+  reading you didn't give isn't guessed, the unit you wrote beside a number is the one used, a symptom's severity
+  comes from your words, and amounts outside a metric's range are refused. It doesn't interpret readings or give
+  medical advice. Entries are logged at the time you confirm them; other times, new foods, tape measurements,
+  edits and deletions are done in the app's tabs. The conversation is kept only while its screen is open, and
+  nothing you say leaves the iPhone. The button only appears where the model is available.
 - **Tip Jar:** in **Options → Tip Jar**, optional tips (consumable in-app purchases) support the app. They don't
   unlock anything.
 
@@ -374,12 +387,20 @@ test logs foods under its own names. Debug builds take these launch arguments fo
 - `-StubMealPhoto YES` offers Photo of Meal on any simulator, with a *Use Test Photo* button, and finds the same
   foods in any photo (a Chipotle bowl when a brand is given), so the meal screen can be tested without
   Apple Intelligence.
+- `-StubAssistant YES` offers Ask Logalyst on any simulator and answers by simple rules ("log 300 ml of water",
+  "blood pressure 120 over 80", "headache", "today"), so the conversation and its cards can be tested without
+  Apple Intelligence. `AssistantUITests` uses it.
 - `-StubNutritionLookup ok`, `offline`, `slow`, `rateLimited`, `unavailable` or `empty` answers lookups with test
   data, or fails the given way, instead of reading brands' websites.
 
 Tests that read real websites (`LiveBrandWebsiteTests`, and the UI test `testLiveBrandLookup`) are skipped unless
 run with `TEST_RUNNER_LIVE_LOOKUP=1` in the environment; `TEST_RUNNER_LIVE_BRANDS="Panera Bread:broccoli cheddar
 soup,Subway:turkey"` also tries other brands and prints what each gives.
+
+`AssistantModelTests` talks to the real on-device model, so it runs only where Apple Intelligence is available
+(a simulator on a Mac with it turned on) and is skipped elsewhere. It checks what ends up on a card, not the
+model's wording, and prints each exchange on lines starting `EVAL`. The rest of the assistant's tests
+(`AssistantLookupTests`, `AssistantPreparingTests`, `AssistantHealthTests`) don't use the model.
 
 `testComposeAMealWherePhotoOfMealIsUnavailable` is for an iOS 18–26 simulator, where Photo of Meal is hidden;
 it's skipped on iOS 27.

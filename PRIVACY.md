@@ -101,6 +101,14 @@ If you scan a barcode or a nutrition label, Logalyst uses the camera to read it.
 recognized on the device, and camera images are never saved or sent anywhere. If you choose a photo of a label
 instead, the app reads only that photo, on the device, and doesn't keep it.
 
+## Ask Logalyst
+
+If you talk to the assistant, Apple Intelligence's on-device model reads what you write on your iPhone and
+chooses what to prepare or look up. To answer, Logalyst reads the same Health data it already shows you (today's
+intake, a metric's daily totals or its readings) and your saved foods. None of this is sent anywhere: the
+conversation, and the health data read for it, stay on your iPhone. The conversation isn't saved; it's gone when
+you close it or start a new one. Nothing is logged until you tap Log on an entry the assistant prepared.
+
 ## Open Food Facts
 
 When you scan or type a barcode that doesn't match one of your saved foods, Logalyst looks it up in

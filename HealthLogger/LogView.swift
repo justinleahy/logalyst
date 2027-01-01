@@ -9,6 +9,7 @@ struct LogView: View {
     @Binding var selection: Selection?
     @Environment(HealthStore.self) private var health
     @State private var search = ""
+    @State private var askingAssistant = false
 
     var body: some View {
         // The list beside the entry form on a wide screen, like iPhone Duo's inner display; a stack everywhere else.
@@ -44,6 +45,15 @@ struct LogView: View {
             }
             .searchable(text: $search, prompt: "Search Metrics")
             .navigationTitle("Log Health Data")
+            .toolbar {
+                // Only where Apple Intelligence can run it.
+                if Assistant.isAvailable {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Ask Logalyst", systemImage: "sparkles") { askingAssistant = true }
+                    }
+                }
+            }
+            .sheet(isPresented: $askingAssistant) { AssistantView() }
         } detail: { item in
             switch item {
             case .metric(let metric):
