@@ -179,7 +179,9 @@ enum FoodDatabase {
         if perServing {
             draft.servingSize = servingSize
             draft.gramsPerServing = servingWeight(printed: servingSize, in: product)
+                .flatMap { NutrientBounds.isPlausibleServing(grams: $0) ? $0 : nil }
             draft.millilitersPerServing = servingVolume(printed: servingSize, in: product)
+                .flatMap { NutrientBounds.isPlausibleServing(milliliters: $0) ? $0 : nil }
         } else {
             // Open Food Facts gives these per 100 g, or per 100 mL for liquids. Only a product known to be sold by
             // weight gets a 100 g serving weight; a drink mustn't.
@@ -203,6 +205,9 @@ enum FoodDatabase {
         if draft.nutrients["dietaryEnergyConsumed"] == nil, let kilojoules = number(nutriments["energy" + suffix]) {
             draft.nutrients["dietaryEnergyConsumed"] = (kilojoules / 4.184).rounded()
         }
+        // A value over its garbage ceiling is a mistake in the database, so it's left for the user to fill in. These
+        // are per serving or per 100 g, so salt's 39,000 mg of sodium is kept.
+        draft.nutrients = NutrientBounds.withinCeilings(perServing: draft.nutrients)
         return draft
     }
 

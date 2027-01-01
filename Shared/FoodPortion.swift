@@ -246,10 +246,7 @@ struct FoodPortion: Identifiable, Hashable, Codable {
 
     /// Health food entries must contain at least one actual nutrient sample, including an explicit zero.
     var hasKnownNutrition: Bool {
-        nutrients.contains { id, value in
-            value.isFinite && value >= 0 && amount(of: id).isFinite
-                && Metric.metrics(in: .intake).contains { $0.id == id }
-        }
+        nutrients.values.contains { $0.isFinite && $0 >= 0 }
     }
 
     var calories: Double { amount(of: "dietaryEnergyConsumed") }

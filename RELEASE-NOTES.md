@@ -10,6 +10,18 @@ iPhone and Watch apps and both widget targets. The confirmed UI results and rema
 below. These additions are not part of the previously uploaded build 26, and no new archive, upload, website
 publication or schema deployment is claimed here.
 
+### iPhone Duo inner display — October 25, 2026
+
+When the screen is wide enough (iPhone Duo unfolded, or any iPhone in landscape), Log, History and Options show
+their list beside the open screen in two equal halves, each with a compact title bar like a phone screen, and
+Nutrition shows today's water and food beside the nutrient totals. Decided from the measured width, since iOS
+reports a compact size class on the inner display and `NavigationSplitView` collapses there. Build 30's first
+version gave the list 42% and lost a further 84 points in one pane to the floating tab bar's inset, which each
+nested navigation stack hands its content whether or not it's beside the bar; the pane on the far side now ignores
+that inset, and a date picker row too narrow for its label stacks it above the pickers. Checked in the iPhone Duo simulator on iOS 27.1 in both orientations, and the unit and UI suites
+passed on the iPhone 18 Pro simulator afterwards (234 and 24 tests, 3 UI tests skipped as usual); not yet checked
+on hardware.
+
 ### Verified in the unit/HealthKit run
 
 The passing cases cover volume conversions and compatible import bases; explicit zero versus omitted values;
@@ -74,6 +86,67 @@ sync.
 - Physical-device, iCloud round-trip, mixed-version and accessibility checks remain open. No current-device
   or iOS 27.2 beta Apple Health comparison was performed for C6/C7. The documentation check found no established
   equivalent of either complete workflow; it does not clear the hands-on release gate.
+
+## 1.1 (31) — TestFlight
+
+Archived and uploaded to App Store Connect on October 25, 2026 (`build/testflight-1.1-31/Logalyst.xcarchive`)
+from commit `9a614df`. Supersedes
+build 30's inner-display layout after the owner tried it on an iPhone Duo: the two panes are now equal halves with
+compact title bars, the pane away from the floating tab bar no longer loses 84 points to its inset, the list's
+title no longer truncates, and a too-narrow date row stacks its label (see
+[iPhone Duo inner display](#iphone-duo-inner-display--october-25-2026)). Checked in the iPhone Duo simulator in
+both landscape orientations; the unit and UI suites were not rerun for this change. Two upload attempts failed
+with `Failed to Use Accounts` because the keychain's Xcode token had lapsed again since build 30's upload
+(`export-failed-1.log`, `export-failed-2.log`); the third went through after signing into Xcode › Settings ›
+Accounts again (`export.log`). That token seems to lapse within a couple of hours, so expect to sign in before
+each upload.
+
+### What to test on iPhone Duo
+
+- Unfolded, in either landscape, each of Log, History and Options should show two equal halves with compact
+  title bars, and the list's title should read in full. Nothing should sit under the floating tab bar except the
+  pane beside it.
+- Pick a metric: the form should fill its half, and the Date & Time row should show the label above the pickers
+  rather than clipped.
+- Folded, or any iPhone upright, each tab should be a single stack again.
+
+## 1.1 (30) — TestFlight
+
+Archived and uploaded to App Store Connect on October 25, 2026 (`build/testflight-1.1-30/Logalyst.xcarchive`)
+from commit `c2bd416`. Includes everything in build 29 plus the
+[iPhone Duo inner display layouts](#iphone-duo-inner-display--october-25-2026) and landscape support on iPhone.
+The unit and UI suites passed on the iPhone 18 Pro simulator before archiving. The first upload attempt failed
+with `Failed to Use Accounts` because the keychain had no Xcode token for the Apple ID; it went through after
+signing into Xcode › Settings › Accounts (`build/testflight-1.1-30/export-failed-1.log`, then `export.log`).
+Build 29, uploaded earlier the same day, has the security follow-up fixes but not these layouts.
+
+### What to test on iPhone Duo
+
+- Unfold the phone on each tab: Log, History and Options should show their list beside the open screen, and
+  Nutrition two columns. Fold it, or hold any iPhone upright, and each should be a single stack again.
+- Pick a metric, save an entry, and check the detail pane returns to its placeholder and the list stays put.
+- Rotate while an entry is open: the selection is cleared when the layout changes between panes and a stack.
+- Any iPhone in landscape now gets the same two panes, since the choice is by width.
+
+## 1.1 (28) — Archived, not yet uploaded
+
+Prepared October 8, 2026. Includes everything in build 27 plus the three Low-severity fixes from the
+[October 8 follow-up security review](SECURITY-REVIEW.md#follow-up-review--october-8-2026): HealthKit history
+paging that counts only this app's entries toward the limit (LR-1), generic reminder notifications with a
+"Show Health Details in Notifications" opt-in (LR-2), and per-serving garbage ceilings on imported nutrition with
+no cap on totals (LR-3). The unit/HealthKit run passed **234 tests in 37 suites** on the iPhone 18 Pro simulator.
+
+- **Archive:** `build/testflight-1.1-28/Logalyst.xcarchive`, Release, 1.1 (28), `** ARCHIVE SUCCEEDED **`
+  (`build/testflight-1.1-28/archive.log`).
+- **Export: blocked.** `xcodebuild -exportArchive` failed with `No Accounts` / `No signing certificate "iOS
+  Distribution" found`; the keychain is missing the Xcode token for the Apple ID. Sign into Xcode › Settings ›
+  Accounts, then rerun the export and upload commands from the README with the `testflight-1.1-28` paths.
+- **CloudKit schema:** on October 8 a fresh `cktool` export showed `CD_Food.CD_millilitersPerServing` in
+  **neither** Development nor Production, so build 27 shipped with that gate open. The checked-in
+  `Config/CloudKit-1.1.ckdb` was imported into **Development** and verified by re-export
+  (`build/testflight-1.1-28/cloudkit/`). **Production still lacks the field**; deploy it from CloudKit Console's
+  **Deploy Schema Changes** before distributing build 28, then re-export Production to confirm.
+- Physical-device, iCloud round-trip, mixed-version and accessibility checks remain open.
 
 ## 1.1 (26) — TestFlight
 

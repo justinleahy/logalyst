@@ -715,8 +715,10 @@ nonisolated enum NutritionTable {
                 let name = section.map { "\(row.name) (\($0))" } ?? row.name
                 foods.append(PublishedFood(
                     id: "\(document.url.absoluteString)#\(index)", name: name, brand: brand, nutrients: row.nutrients,
-                    gramsPerServing: row.grams ?? ServingWeight.grams(in: row.serving),
-                    millilitersPerServing: row.milliliters ?? ServingVolume.milliliters(in: row.serving),
+                    gramsPerServing: (row.grams ?? ServingWeight.grams(in: row.serving))
+                        .flatMap { NutrientBounds.isPlausibleServing(grams: $0) ? $0 : nil },
+                    millilitersPerServing: (row.milliliters ?? ServingVolume.milliliters(in: row.serving))
+                        .flatMap { NutrientBounds.isPlausibleServing(milliliters: $0) ? $0 : nil },
                     source: NutritionSource(title: document.title, url: document.url, retrieved: retrieved,
                                             market: nil, servingBasis: row.serving,
                                             provider: document.url.host()?.replacing("www.", with: "") ?? "")))
@@ -770,7 +772,8 @@ nonisolated enum NutritionTable {
 
     /// A food's line: exactly one value per number column at the end, after its name (and its serving, unless a
     /// column gives it in grams). A value given as less than something ("< 1") or not given ("N/A") is left
-    /// unknown. A line without a name gets `previousName`.
+    /// unknown, as is one over its nutrient's per-serving garbage ceiling (see `NutrientBounds`). A serving over
+    /// 10 kg or 10 L isn't read. A line without a name gets `previousName`.
     static func row(_ line: String, columns: [(column: Column, unit: String?)], previousName: String) -> Row? {
         let numeric = columns.filter { $0.column != .serving }
         var tokens = line.replacing(#/<\s+(\d)/#) { "<\($0.output.1)" }.split(separator: " ").map(String.init)
@@ -789,7 +792,9 @@ nonisolated enum NutritionTable {
         var grams: Double?
         var milliliters: Double?
         if let index = numeric.firstIndex(where: { $0.column == .servingGrams }) {
-            guard let weight = Double(values[index]), weight.isFinite, weight > 0 else { return nil }
+            guard let weight = Double(values[index]), NutrientBounds.isPlausibleServing(grams: weight) else {
+                return nil
+            }
             grams = weight
             serving = "\(values[index]) g"
         }
@@ -798,6 +803,7 @@ nonisolated enum NutritionTable {
                   let unit = numeric[index].unit else { return nil }
             serving = "\(values[index]) \(unit == "ml" ? "mL" : unit)"
             milliliters = ServingVolume.milliliters(in: serving)
+            if let milliliters, !NutrientBounds.isPlausibleServing(milliliters: milliliters) { return nil }
         }
         if serving.isEmpty, let start = servingStart(in: name) {
             serving = String(name[start...]).trimmingCharacters(in: .whitespaces).replacing(#/\s+/#, with: " ")
@@ -811,7 +817,7 @@ nonisolated enum NutritionTable {
         var nutrients: [String: Double] = [:]
         for (column, text) in zip(numeric, values) {
             guard case .nutrient(let id) = column.column, !text.hasPrefix("<"), let value = Double(text),
-                  value.isFinite, value >= 0, unitFits(column.unit, id) else { continue }
+                  NutrientBounds.isWithinCeiling(perServing: value, of: id), unitFits(column.unit, id) else { continue }
             nutrients[id] = value
         }
         guard !nutrients.isEmpty else { return nil }
@@ -940,13 +946,17 @@ struct ModelRowExtractor: RowExtracting {
         var checked = text
         if let range = checked.range(of: serving) { checked.replaceSubrange(range, with: " ") }
         let nutrients = row.nutrients.filter { id, value in
-            value >= 0 && isLabeled(value, as: nutrientLabels[id] ?? [], in: checked, id: id)
+            NutrientBounds.isWithinCeiling(perServing: value, of: id)
+                && isLabeled(value, as: nutrientLabels[id] ?? [], in: checked, id: id)
         }
         guard !nutrients.isEmpty, addsUp(nutrients) else { return nil }
         return PublishedFood(
             id: "\(line.document.url.absoluteString)#model\(line.number)", name: row.name, brand: brand,
-            nutrients: nutrients, gramsPerServing: ServingWeight.grams(in: row.serving),
-            millilitersPerServing: ServingVolume.milliliters(in: row.serving),
+            nutrients: nutrients,
+            gramsPerServing: ServingWeight.grams(in: row.serving)
+                .flatMap { NutrientBounds.isPlausibleServing(grams: $0) ? $0 : nil },
+            millilitersPerServing: ServingVolume.milliliters(in: row.serving)
+                .flatMap { NutrientBounds.isPlausibleServing(milliliters: $0) ? $0 : nil },
             source: NutritionSource(title: line.document.title, url: line.document.url, retrieved: retrieved,
                                     market: nil, servingBasis: row.serving,
                                     provider: line.document.url.host()?.replacing("www.", with: "") ?? ""))

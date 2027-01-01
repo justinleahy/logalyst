@@ -295,3 +295,50 @@ The review did not include:
 
 These limitations do not invalidate the source findings; they define the additional evidence required before
 closing them.
+
+## Follow-up review — October 8, 2026
+
+Three Low-severity findings, remediated in place. The full `HealthLoggerTests` run on the iPhone 18 Pro simulator
+passed 234 tests in 37 suites, including the new `SecurityFollowUpTests.swift`. The iPhone app, Watch app and both
+widget extensions built for the simulator in Debug. UI tests and on-device checks weren't run.
+
+### LR-1 — Remediated: limited entry reads were filled before provenance was checked
+
+- `recentEntries` asked Health for `limit` tagged samples and only then dropped those failing `isOwn`, so another
+  app could tag 200 or more samples to push real entries out of History and food recents. With a limit, it now
+  reads pages newest first (`HealthStore.ownSamples`) until `limit` of its own are found or Health has no more. Each
+  page continues from the last one's oldest start time, inclusively, with samples taken once by UUID; more than a
+  page sharing one start time are read together. A nil limit still reads everything.
+- Tests: `EntryPagingTests` (450 spoofed samples ahead of ours, ties across pages, the limit kept) with a stand-in
+  for Health, since a sample failing `isOwn` needs a separately signed app; `EntryPageBoundHealthTests` checks the
+  start-time predicates against Health in the simulator.
+
+### LR-2 — Remediated: reminder notifications disclosed health context
+
+- Reminders now read "Logalyst Reminder" / "Open Logalyst to check in." by default, with no metric name, goal
+  progress or last-logged time. Show Health Details in Notifications, in Log Reminders, turns the detailed text back
+  on; it's kept on the device only and explains that details show on the Lock Screen when previews are on. A
+  message the user wrote is still shown as written. The Log action is unchanged, and the "Couldn't Log" notification
+  leaves out the metric unless details are on.
+- Tests: `ReminderPrivacyTests` (generic by default for target and non-target metrics, detailed with the opt-in,
+  custom messages kept).
+
+### LR-3 — Remediated: imported nutrition had no bounds
+
+- Imported nutrition is checked per serving against garbage ceilings in `NutrientBounds` (`Shared/Metric.swift`):
+  50,000 kcal, 10,000 g, 100,000 mg and 10,000 mg of caffeine, ten times the manual-entry maximums. They only
+  catch a misread column, a unit mix-up or a hostile page, not unusual foods. The table parser, the model's
+  verified rows, Open Food Facts drafts and `PublishedFood.portion` leave out a value over its ceiling rather than
+  clamping it, and keep the rest of the row; a row with no value left isn't read as a food.
+- A serving weight or volume over 10 kg or 10 L isn't taken, and a table row whose serving-weight column is over
+  10 kg isn't read at all.
+- There's no cap on totals. `foodEntry(for:meal:date:)` writes each nutrient's total for the servings eaten when
+  it's finite and not negative, as before, and `hasKnownNutrition` again means at least one such value. An earlier
+  version of this fix capped imports and totals at the manual-entry limits (5,000 kcal, 1,000 g, 10,000 mg), which
+  silently dropped real data: three servings of a 2,000 kcal entree, a large recipe's grams, and salt or bouillon
+  on Open Food Facts at over 10,000 mg of sodium per 100 g. Those limits now apply only to a single value typed by
+  hand (the `Metric` ranges, unchanged).
+- Tests: `NutrientBoundsTests` (manual ranges unchanged and separate from the ceilings; garbage calories, grams,
+  milligrams and serving weights from tables, the model and Open Food Facts left out; 39,000 mg of sodium per
+  100 g and 6,000 kcal servings kept; uncapped serving totals) and `NutrientTotalsHealthTests` (three servings of
+  a 2,000 kcal food saved to Health as 6,000 kcal).

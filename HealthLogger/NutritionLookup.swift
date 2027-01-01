@@ -18,9 +18,11 @@ struct PublishedFood: Identifiable, Hashable, Codable {
     /// What the values are for, such as "4 oz".
     nonisolated var servingBasis: String { source.servingBasis }
 
-    /// One serving, ready to log, with its source kept alongside.
+    /// One serving, ready to log, with its source kept alongside. Nutrients over their per-serving garbage ceilings
+    /// are left out, for a food read back from the cache or a provider that didn't check them.
     var portion: FoodPortion {
-        FoodPortion(name: name, brand: brand, servingSize: servingBasis, nutrients: nutrients,
+        FoodPortion(name: name, brand: brand, servingSize: servingBasis,
+                    nutrients: NutrientBounds.withinCeilings(perServing: nutrients),
                     gramsPerServing: gramsPerServing, millilitersPerServing: millilitersPerServing,
                     source: source)
     }

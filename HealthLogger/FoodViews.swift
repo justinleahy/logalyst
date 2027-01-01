@@ -1311,7 +1311,7 @@ private struct MealAndTimeSection: View {
             Picker("Meal", selection: Binding { meal } set: { meal = $0; mealChosen = true }) {
                 ForEach(Meal.allCases) { Label($0.title, systemImage: $0.systemImage).tag($0) }
             }
-            DatePicker("Date & Time", selection: $date, in: ...Date.now)
+            FittedDatePicker(title: "Date & Time", selection: $date, range: .distantPast ... .now)
         }
         .onChange(of: date) { _, date in
             if !mealChosen { meal = Meal(at: date) }
