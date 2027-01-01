@@ -76,7 +76,20 @@ An iPhone + Apple Watch app for manually logging health data that Apple Watch do
   one food entry with the per-serving nutrition, so it shows in Recent and can be logged again. You can also
   save a recent meal as a recipe from its screen. Ingredients are copies, so editing or deleting a saved food
   later doesn't change recipes made with it.
-- **iCloud:** saved foods, recipes and settings (units, goals, favorites, presets, log reminders and Suggest
+- **Supplies** tab tracks things that aren't health data and run out, like coffee pods, detergent or pet food. Each
+  item is logged in one of two ways:
+  - *Each Use*: tap **Use** whenever you use some. The amount left and the average over the last 90 days predict when
+    it runs out. For things used in varying amounts, like grams of a fluid, **Use** can ask for the amount, for what
+    the container weighs before and after (the next use starts from the last reading), or for what a filled measuring
+    device weighs, subtracting its empty weight. Each use shows what it cost. *Set Amount Left* corrects it, counting
+    the difference as used.
+  - *Refills Only*: just log when you buy more. The prediction comes from how long the last few refills lasted.
+
+  Refills can have a cost, which gives the cost per use, the estimated cost per month (at the last price you paid)
+  and a chart of what you spent over the last 6 months. A reminder comes at 9 AM a number of days you choose before
+  an item runs out, once per refill. Supplies are kept on the iPhone and in iCloud, not in Health, so they don't
+  show in History, on the Watch or in widgets.
+- **iCloud:** saved foods, recipes, supplies and settings (units, goals, favorites, presets, log reminders and Suggest
   Goals answers) sync to the app's private database in the user's iCloud account, with every field end-to-end
   encrypted (CloudKit encrypted values), so they carry over to a new or second iPhone. The most recent edit to
   a setting wins. Without iCloud they stay on the device. Health data is synced by the Health app itself, and the
@@ -103,7 +116,7 @@ An iPhone + Apple Watch app for manually logging health data that Apple Watch do
   - Every phrase has to include the app's name. Siri says what was saved and, for intake, today's total. Like
     the widgets, these ask you to unlock first.
 - The app handles `healthlogger://log/<metric ID>` and `healthlogger://nutrition` links, which the widgets and
-  controls use.
+  controls use, and `healthlogger://supplies`.
 - **Complications** on Apple Watch: the Metric widget, showing a metric's latest reading or today's total.
   Tapping it opens that metric's entry screen. For water and caffeine it shows a ring toward your daily goal.
   Goals are set on the iPhone and reach the Watch the next time the Watch app opens.
@@ -140,7 +153,7 @@ identifier and unit options (plus an optional `dailyGoal` for intake metrics), a
 ## Layout
 
 ```
-HealthLogger/        iPhone app (Log, Entry, Nutrition, History, Options screens)
+HealthLogger/        iPhone app (Log, Entry, Nutrition, Supplies, History, Options screens)
 HealthLoggerWatch/   Watch app (Favorites, Digital Crown entry)
 HealthLoggerWidgets/ iPhone widget extension (Water, Nutrition, Quick Log)
 HealthLoggerWatchWidgets/  Watch widget extension (complications)

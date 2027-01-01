@@ -11,7 +11,7 @@ your data on your devices. This policy explains what the app accesses, where tha
   advertising or tracking.
 - **Your health data stays in Apple Health.** The app reads and writes it only on your devices, and never sends
   it anywhere.
-- **Your saved foods, recipes and settings sync through your own iCloud account**, end-to-end encrypted, so
+- **Your saved foods, recipes, supplies and settings sync through your own iCloud account**, end-to-end encrypted, so
   only your devices can read them. We can't see them.
 - **The only other thing that leaves your device** is a product barcode number, and only when you scan a food
   that isn't one of your saved foods. It goes to Open Food Facts to look up the food's nutrition.
@@ -47,6 +47,8 @@ Logalyst keeps a few things in its own storage on your device:
   schedules, and your Suggest Goals answers.
 - **My Foods and recipes:** the foods you save, with their nutrition per serving and barcode, and the recipes
   you make from them.
+- **Supplies:** the items you track, with the refills, uses and costs you log for them and when you want to be
+  reminded.
 
 If you're signed in to iCloud, the iPhone app also keeps a copy of these in the app's private database in your
 iCloud account, so they follow you to a new iPhone or your other iPhones. Every field is end-to-end encrypted with
@@ -57,7 +59,8 @@ data, the copy in iCloud can't be read any more, but the copy on your iPhone is 
 
 Log reminders are scheduled by your iPhone itself, not sent from a server. They can show how much of a daily goal
 (like water) you have left, or when you last logged a metric, which appears on your Lock Screen unless you hide
-notification previews in Settings.
+notification previews in Settings. Refill reminders work the same way, and show the item's name and when it's
+expected to run out.
 
 Your favorites, daily goals and presets sync between your iPhone and Apple Watch directly over Apple's Watch
 connection. The Watch doesn't use iCloud for these.
@@ -105,9 +108,10 @@ them off in **Settings › Privacy & Security › Analytics & Improvements**.
 - **Turn off camera access:** go to **Settings › Apps › Logalyst**.
 - **Delete entries:** swipe to delete in Logalyst's History tab, or delete them in the Health app.
 - **Delete saved foods and recipes:** remove them in Add Food. They're removed from iCloud too.
+- **Delete supplies:** swipe to delete them in the Supplies tab. They're removed from iCloud too.
 - **Stop syncing with iCloud:** go to **Settings › [your name] › iCloud**, tap **See All** under Saved to
   iCloud, and turn off Logalyst.
-- **Remove everything:** deleting Logalyst removes its settings, saved foods and recipes from your iPhone. To
+- **Remove everything:** deleting Logalyst removes its settings, saved foods, recipes and supplies from your iPhone. To
   remove the copy in iCloud as well, go to **Settings › [your name] › iCloud › Manage Account Storage ›
   Logalyst** and delete its data. Entries you logged stay in the Health app until you delete them there.
 
