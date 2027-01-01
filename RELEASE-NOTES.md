@@ -2,12 +2,16 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
-## 1.2 (32) — For TestFlight
+## 1.2 (32) — TestFlight
 
-Everything in 1.1 (31) plus the Supplies tab. `Config/CloudKit-1.2.ckdb` adds `CD_Supply` and `CD_SupplyEntry`. It was
-imported into **Development** on January 1, 2027 and verified by re-export. TestFlight uses **Production**, so deploy
-the schema there before installing this build: besides those two types, the deployment includes
-`CD_Food.CD_millilitersPerServing`, which Production didn't have on that date.
+Archived and uploaded to App Store Connect on January 1, 2027 (`build/testflight-1.2-32/Logalyst.xcarchive`) from
+commit `068fc25`. Everything in 1.1 (31) plus the Supplies tab. All 234 unit and HealthKit tests passed on the iOS
+26.5 simulator before archiving; the UI suite wasn't run.
+
+`Config/CloudKit-1.2.ckdb` adds `CD_Supply` and `CD_SupplyEntry`. Initializing the schema from the app in Development
+changed nothing, and the schema was deployed to Production the same day, including 1.1's
+`CD_Food.CD_millilitersPerServing`. Re-exporting both showed them identical. Syncing between two devices and the
+arrival of a refill reminder haven't been tested.
 
 ### What to Test
 
