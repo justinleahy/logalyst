@@ -4,7 +4,12 @@ Drafts of the App Store "What's New" text, newest first. Trim to fit when submit
 
 ## 1.2 (36) — TestFlight
 
-Prepared on January 1, 2027. All 323 unit and HealthKit tests passed on iOS 27.0 before the saved-food tests
+Archived and uploaded to App Store Connect on January 1, 2027 from commit `e3b0f37` using Xcode 27.3, with an
+App Store Connect API key because Xcode's account sign-in had expired. App Store Connect reports the build as
+valid and **In Beta Testing** for **Vitals Log Internal**. The archive and upload log are in
+`build/testflight-1.2-36/`, with dSYMs for the iPhone app, Watch app and both widget extensions.
+
+All 323 unit and HealthKit tests passed on iOS 27.0 before the saved-food tests
 were added; the 25 assistant logic tests (with those), the saved-food check against the on-device model and both
 assistant UI tests passed after. The assistant was used by hand in the iOS 27.0 simulator. The iOS 26.5
 simulator can't run the model on the build Mac, so iOS 26 and a physical iPhone still need checking.
