@@ -2,6 +2,21 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (34) — TestFlight
+
+Adds guided tape logging on iPhone to build 33. Enter any of 12 measurements manually or connect a RENPHO
+RF-BMF01. Each body part has placement instructions, history and a trend chart. The CloudKit schema is unchanged.
+Waist and, on iOS 27.3 or later, hips go to Health. Other tape measurements stay on this iPhone.
+
+### What to Test
+
+- Open Log → Body Measurements → Tape Measurements. Wake the tape, set it to centimeters and circumference
+  mode, then tap Connect Bluetooth Tape and select ES-Tape.
+- Compare a few readings with the tape display. Press the checkmark once, retract the tape and tap Save.
+  Check that the held value stayed put and only one entry appeared.
+- Measure both sides of an arm or leg. Check the separate histories and try editing an entry.
+- Let the tape sleep, then extend it slightly and check that live readings resume. Try manual entry in inches.
+
 ## 1.2 (33) — TestFlight
 
 Archived and uploaded to App Store Connect on January 1, 2027 (`build/testflight-1.2-33/Logalyst.xcarchive`) from
