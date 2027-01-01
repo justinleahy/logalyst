@@ -213,12 +213,43 @@ enum AssistantLookup {
         text.contains("?") || words(text).first.map(questionWords.contains) == true
     }
 
-    /// How far back a question looks: "this week", "this month", "yesterday", or today.
+    private static let periodLengths: [String: Int] = ["day": 1, "days": 1, "week": 7, "weeks": 7, "month": 30,
+                                                       "months": 30, "year": 365, "years": 365]
+
+    /// The period someone named: "this week", "the last 3 months", "this year", "yesterday" or "today". Nil if
+    /// they didn't name one.
+    static func period(in text: String, now: Date = .now) -> AssistantPeriod? {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        for (index, word) in words.enumerated().dropFirst() {
+            guard let length = periodLengths[word] else { continue }
+            let before = words[index - 1]
+            if let count = Double(before) ?? numberWords[before], count >= 1 {
+                return AssistantPeriod(days: Int(min(count * Double(length), 1000)))
+            }
+        }
+        if let year = words.firstIndex(where: { ["year", "yearly", "annual"].contains($0) }) {
+            // "The last year" is twelve months back. "This year" and "for the year" start on January 1.
+            if year > 0, ["last", "past", "previous", "a"].contains(words[year - 1]) {
+                return AssistantPeriod(days: 365)
+            }
+            return AssistantPeriod(days: Calendar.current.ordinality(of: .day, in: .year, for: now) ?? 365,
+                                   isYearToDate: true)
+        }
+        let said = Set(words)
+        if said.contains("ytd") {
+            return AssistantPeriod(days: Calendar.current.ordinality(of: .day, in: .year, for: now) ?? 365,
+                                   isYearToDate: true)
+        }
+        if !said.isDisjoint(with: ["month", "monthly"]) { return AssistantPeriod(days: 30) }
+        if !said.isDisjoint(with: ["week", "weekly", "lately", "recently"]) { return AssistantPeriod(days: 7) }
+        if said.contains("yesterday") { return AssistantPeriod(days: 2) }
+        if !said.isDisjoint(with: ["today", "tonight"]) { return AssistantPeriod(days: 1) }
+        return nil
+    }
+
+    /// How far back a question looks, or today if it doesn't say.
     static func days(in text: String) -> Int {
-        let words = Set(words(text))
-        if !words.isDisjoint(with: ["month", "monthly"]) { return 30 }
-        if !words.isDisjoint(with: ["week", "weekly", "lately", "recently"]) { return 7 }
-        return words.contains("yesterday") ? 2 : 1
+        period(in: text)?.days ?? 1
     }
 
     /// How bad someone said a symptom is, or nil if they didn't say.
@@ -244,6 +275,21 @@ struct AssistantReport: Identifiable {
     var summary: String
     var lines: [Line]
     var footnote: String?
+
+    /// Something to tell the user in the app's own words, without a card: that nothing is recorded, or that
+    /// something can't be read.
+    static func notice(_ text: String) -> AssistantReport {
+        AssistantReport(title: "", systemImage: "", summary: text, lines: [])
+    }
+
+    var isNotice: Bool { lines.isEmpty }
+}
+
+/// One day's value in a report: a total, or for sleep how long.
+struct AssistantDayValue {
+    var day: Date
+    var value: Double
+    var isPartial = false
 }
 
 enum AssistantError: LocalizedError {
@@ -310,13 +356,19 @@ final class AssistantActions {
             case .one(let other):
                 return "\(other.name) is logged in the Log tab, not here. Nothing was prepared."
             default:
-                return "Logalyst has nothing called \"\(name)\" to log as a number. Nothing was prepared."
+                guard case .one(let reading) = AssistantLookup.best(name, among: HealthReading.all, terms: \.terms)
+                else { return "Logalyst has nothing called \"\(name)\" to log as a number. Nothing was prepared." }
+                if let userText, AssistantLookup.isQuestion(userText) {
+                    return await history(metric: reading.name, days: 1)
+                }
+                return tell("\(reading.name) is read from Apple Health, not logged in Logalyst, so nothing was "
+                    + "prepared. You can ask me how much is recorded.")
             }
         }
         if let userText, AssistantLookup.numbers(in: userText).isEmpty {
             // The model sometimes tries to log a question like "how much caffeine have I had". Answer it instead.
             if AssistantLookup.isQuestion(userText) {
-                return await history(metric: metric.name, days: AssistantLookup.days(in: userText))
+                return await history(metric: metric.name, days: 1)
             }
             return "The user didn't give an amount of \(metric.name) to log, so nothing was prepared. If they "
                 + "asked what is recorded, read it instead. Otherwise ask them how much."
@@ -517,81 +569,278 @@ final class AssistantActions {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// A metric over the last days: daily totals for intake, or the readings themselves for measurements.
-    func history(metric name: String, days: Int, now: Date = .now) async -> String {
-        let metric: Metric
-        switch AssistantLookup.best(name, among: Metric.all, terms: Self.terms) {
-        case .one(let match): metric = match
-        case .several(let matches): return "\"\(name)\" could be \(names(matches)). Ask the user which one."
-        case .none: return "Logalyst has no metric called \"\(name)\", so there's nothing to read for it."
+    /// Something the assistant can read: a metric Logalyst logs, or other Health data like steps.
+    private enum Subject {
+        case logged(Metric)
+        case health(HealthReading)
+
+        var name: String {
+            switch self {
+            case .logged(let metric): metric.name
+            case .health(let reading): reading.name
+            }
         }
-        let days = min(max(days, 1), 30)
+
+        var terms: [String] {
+            switch self {
+            case .logged(let metric): AssistantActions.terms(metric)
+            case .health(let reading): reading.terms
+            }
+        }
+
+        static let all = Metric.all.map(Subject.logged) + HealthReading.all.map(Subject.health)
+    }
+
+    /// The user's latest message, which says what period they mean.
+    private var latestMessage: String? {
+        userText?.split(separator: "\n").last.map(String.init)
+    }
+
+    /// Tells the user something in the app's words, so it doesn't depend on how the model relays it.
+    private func tell(_ text: String) -> String {
+        show(.notice(text))
+        return text
+    }
+
+    private static let accessHint = "To check what Logalyst may read, open the Health app, tap your profile "
+        + "picture, then Apps › Logalyst."
+
+    /// A metric or other Health data over a period: daily totals for what adds up, like water or steps, daily
+    /// averages for what's measured all day, like heart rate, or the readings themselves for the rest. The period
+    /// is the one the user named, if they did, since the model often gets it wrong.
+    func history(metric name: String, days: Int, now: Date = .now) async -> String {
+        let period = latestMessage.flatMap { AssistantLookup.period(in: $0, now: now) } ?? AssistantPeriod(days: days)
+        var match = AssistantLookup.best(name, among: Subject.all, terms: \.terms)
+        if case .none = match, let latestMessage {
+            // The model may have reworded it. What the user wrote may still name something.
+            match = AssistantLookup.best(latestMessage, among: Subject.all, terms: \.terms)
+        }
         do {
-            if case .quantity(let id, _) = metric.kind, HKQuantityType(id).aggregationStyle == .cumulative,
-               let option = health.unitOption(for: metric) {
-                let totals = try await health.dailyTotals(for: metric, days: days)
-                let result = Self.totalsReport(of: metric, totals: totals, option: option,
-                                               goal: goals.goal(for: metric, in: option), now: now)
-                if let report = result.report { show(report) }
-                return result.summary
+            switch match {
+            case .one(.logged(let metric)):
+                return try await history(of: metric, period: period, now: now)
+            case .one(.health(let reading)):
+                return try await history(of: reading, period: period, now: now)
+            case .several(let matches):
+                let names = matches.map(\.name).formatted(.list(type: .or))
+                return "\"\(name)\" could be \(names). Ask the user which one."
+            case .none:
+                return tell("Logalyst can't read \"\(name)\" from Apple Health. Besides what you log here, it can "
+                    + "read \(HealthReading.list).")
             }
-            let start = Calendar.current.date(byAdding: .day, value: 1 - days,
-                                              to: Calendar.current.startOfDay(for: now)) ?? now
-            let samples = try await health.samples(of: metric, since: start, limit: 200)
-            guard !samples.isEmpty else {
-                let none = "No \(metric.name) is recorded in Apple Health in the last \(Self.span(days))."
-                guard let latest = try await health.latestSample(of: metric), let text = reading(latest, of: metric)
-                else { return none }
-                return "\(none) The most recent is \(text) on "
-                    + "\(latest.startDate.formatted(date: .abbreviated, time: .omitted))."
-            }
-            return readings(of: metric, samples: samples, days: days)
         } catch {
-            return "Health data couldn't be read: \(error.healthMessage)"
+            return tell("Health data couldn't be read: \(error.healthMessage)")
         }
     }
 
-    private static func span(_ days: Int) -> String { days == 1 ? "day" : "\(days) days" }
+    private func history(of metric: Metric, period: AssistantPeriod, now: Date) async throws -> String {
+        if case .quantity(let id, _) = metric.kind, HKQuantityType(id).aggregationStyle == .cumulative,
+           let option = health.unitOption(for: metric) {
+            let totals = try await health.dailyTotals(for: metric, days: period.days)
+            let result = Self.totalsReport(of: metric, totals: totals, option: option,
+                                           goal: goals.goal(for: metric, in: option), period: period, now: now)
+            return shown(result)
+        }
+        let samples = try await health.samples(of: metric, since: period.start(now: now), limit: 1000)
+        guard !samples.isEmpty else {
+            let none = "No \(metric.name) is recorded in Apple Health \(period.phrase)."
+            guard let latest = try await health.latestSample(of: metric), let text = reading(latest, of: metric)
+            else { return tell(none) }
+            return tell("\(none) The most recent is \(text) on "
+                + "\(latest.startDate.formatted(date: .abbreviated, time: .omitted)).")
+        }
+        return readings(of: metric, samples: samples, period: period)
+    }
 
-    /// Daily totals with the arithmetic done, since the model shouldn't be trusted to add or average.
+    /// Health data Logalyst doesn't log. Health asks for permission the first time, and never says whether it
+    /// was given, so nothing recorded and not allowed look the same.
+    private func history(of reading: HealthReading, period: AssistantPeriod, now: Date) async throws -> String {
+        try await health.requestReadAuthorization(for: HealthReading.readTypes)
+        let calendar = Calendar.current
+        let start = period.start(now: now, calendar: calendar)
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        var result: (summary: String, report: AssistantReport?)
+        switch reading.kind {
+        case .total(let id):
+            guard let option = reading.option else { return "" }
+            let days = try await health.statistics(of: id, from: start, to: end, every: DateComponents(day: 1))
+                .map { AssistantDayValue(day: $0.start, value: option.displayValue(from: $0.value)) }
+            result = Self.dailyReport(name: reading.name, systemImage: reading.systemImage, days: days, period: period,
+                                      format: option.format, round: option.rounded,
+                                      footnote: Self.sourcesNote(for: period), now: now)
+        case .measurement(let id):
+            guard let option = reading.option else { return "" }
+            // One bucket for the whole period gives the true average, which the average of daily averages isn't.
+            let overall = try await health.statistics(of: id, from: start, to: end,
+                                                      every: DateComponents(day: period.days)).first
+            let byMonth = period.isListedByMonth
+            let anchor = byMonth ? calendar.dateInterval(of: .month, for: start)?.start ?? start : start
+            let buckets = try await health.statistics(of: id, from: anchor, to: end,
+                                                      every: byMonth ? DateComponents(month: 1) : DateComponents(day: 1))
+            result = Self.measurementReport(name: reading.name, systemImage: reading.systemImage, overall: overall,
+                                            buckets: buckets, byMonth: byMonth, option: option, period: period)
+            if period.days > 30 {
+                result.report?.footnote? += " Only as far back as you've let Logalyst read."
+            }
+        case .sleep:
+            let intervals = try await health.sleepIntervals(from: start.addingTimeInterval(-Self.nightShift), to: now)
+            let nights = Self.sleepNights(intervals, calendar: calendar).filter { $0.day >= start }
+            result = Self.dailyReport(name: reading.name, systemImage: reading.systemImage, days: nights,
+                                      period: period, adds: false, noun: "night", format: Self.duration,
+                                      footnote: "Time asleep recorded in Health, counted on the day you woke up."
+                                          + (period.days > 30 ? " Only as far back as you've let Logalyst read." : ""),
+                                      now: now)
+        }
+        guard result.report != nil else {
+            return tell("No \(reading.name.lowercased()) data came back from Apple Health \(period.phrase). Either "
+                + "none is recorded, or Logalyst isn't allowed to read it. \(Self.accessHint)")
+        }
+        return shown(result)
+    }
+
+    private func shown(_ result: (summary: String, report: AssistantReport?)) -> String {
+        show(result.report ?? .notice(result.summary))
+        return result.summary
+    }
+
+    private static let sourcesNote = "Read from Apple Health, from every app and device."
+
+    /// Health lets someone share only the last 30 days with an app, and doesn't say which they chose.
+    private static func sourcesNote(for period: AssistantPeriod) -> String {
+        period.days > 30 ? "\(sourcesNote) Only as far back as you've let Logalyst read." : sourcesNote
+    }
+
+    /// Daily totals of a logged metric, with its goal.
     static func totalsReport(of metric: Metric, totals: [DailyTotal], option: UnitOption, goal: Double?,
-                             now: Date = .now) -> (summary: String, report: AssistantReport?) {
-        let recorded = totals.filter(\.hasRecordedData)
-        guard !recorded.isEmpty else {
-            return ("No \(metric.name) is recorded in Apple Health in the last \(span(totals.count)).", nil)
+                             period: AssistantPeriod? = nil, now: Date = .now) -> (summary: String, report: AssistantReport?) {
+        let days = totals.filter(\.hasRecordedData).map {
+            AssistantDayValue(day: $0.day, value: $0.value(in: option), isPartial: $0.isPartial)
         }
-        let values = recorded.map { $0.value(in: option) }
-        let sum = option.rounded(values.reduce(0, +))
-        var summary = "\(metric.name) in the last \(span(totals.count)): recorded on \(recorded.count) "
-            + "day\(recorded.count == 1 ? "" : "s"), \(option.format(sum)) in all."
-        if recorded.count > 1 {
-            let average = option.rounded(sum / Double(values.count))
-            summary += " On those days the average is \(option.format(average)) a day, highest "
-                + "\(option.format(values.max()!)), lowest \(option.format(values.min()!))."
+        let target = goal.flatMap { goal in
+            metric.dailyGoal.map { "Daily \($0.isLimit ? "limit" : "target"): \(option.format(goal))." }
         }
-        if let today = recorded.last, Calendar.current.isDate(today.day, inSameDayAs: now), totals.count > 1 {
-            summary += " Today so far: \(option.format(today.value(in: option)))."
+        return dailyReport(name: metric.name, systemImage: metric.systemImage, days: days,
+                           period: period ?? AssistantPeriod(days: totals.count), format: option.format,
+                           round: option.rounded, goal: target, footnote: coverageNote, now: now)
+    }
+
+    /// One value a day with the arithmetic done, since the model shouldn't be trusted to add or average. `days`
+    /// holds only days with something recorded, oldest first. `adds` is false for sleep, where a total over the
+    /// period says little and the average a night is the answer.
+    static func dailyReport(name: String, systemImage: String, days: [AssistantDayValue], period: AssistantPeriod,
+                            adds: Bool = true, noun: String = "day", format: (Double) -> String,
+                            round: (Double) -> Double = { $0 }, goal: String? = nil, footnote: String?,
+                            now: Date = .now) -> (summary: String, report: AssistantReport?) {
+        guard !days.isEmpty else { return ("No \(name) is recorded in Apple Health \(period.phrase).", nil) }
+        let calendar = Calendar.current
+        let values = days.map(\.value)
+        let sum = round(values.reduce(0, +))
+        var summary = "\(name) \(period.phrase): recorded on \(days.count) \(noun)\(days.count == 1 ? "" : "s")"
+            + (adds ? ", \(format(sum)) in all." : ".")
+        if days.count > 1 {
+            let average = round(sum / Double(values.count))
+            summary += " On those \(noun)s the average is \(format(average)) a \(noun), "
+                + "\(adds ? "highest" : "longest") \(format(values.max()!)), "
+                + "\(adds ? "lowest" : "shortest") \(format(values.min()!))."
+        } else if !adds {
+            summary += " It was \(format(values[0]))."
         }
-        if let goal, let kind = metric.dailyGoal {
-            summary += " Daily \(kind.isLimit ? "limit" : "target"): \(option.format(goal))."
+        if adds, let today = days.last, calendar.isDate(today.day, inSameDayAs: now), period.days > 1 {
+            summary += " Today so far: \(format(today.value))."
         }
-        if recorded.contains(where: \.isPartial) { summary += " Some days are partial." }
-        let lines = recorded.suffix(14).reversed().map { day in
-            let isToday = Calendar.current.isDate(day.day, inSameDayAs: now)
-            let notes = [isToday ? "Today so far" : nil, day.isPartial ? "Partial" : nil].compactMap(\.self)
-            return AssistantReport.Line(
-                label: day.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-                value: option.format(day.value(in: option)), note: notes.isEmpty ? nil : notes.joined(separator: " · "))
+        if let goal { summary += " \(goal)" }
+        if days.contains(where: \.isPartial) { summary += " Some days are partial." }
+        let lines: [AssistantReport.Line]
+        if period.isListedByMonth {
+            let months = Dictionary(grouping: days) { calendar.dateInterval(of: .month, for: $0.day)?.start ?? $0.day }
+            lines = months.keys.sorted().reversed().map { month in
+                let values = months[month]!.map(\.value)
+                let total = values.reduce(0, +)
+                let average = format(round(total / Double(values.count)))
+                let count = "\(values.count) \(noun)\(values.count == 1 ? "" : "s")"
+                return AssistantReport.Line(label: month.formatted(.dateTime.month(.abbreviated).year()),
+                                            value: adds ? format(round(total)) : average,
+                                            note: adds ? "\(count) · \(average) a \(noun)" : count)
+            }
+        } else {
+            lines = days.suffix(14).reversed().map { day in
+                let isToday = adds && calendar.isDate(day.day, inSameDayAs: now)
+                let notes = [isToday ? "Today so far" : nil, day.isPartial ? "Partial" : nil].compactMap(\.self)
+                return AssistantReport.Line(
+                    label: day.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                    value: format(day.value), note: notes.isEmpty ? nil : notes.joined(separator: " · "))
+            }
         }
-        let report = AssistantReport(title: "\(metric.name) · Last \(span(totals.count).capitalized)",
-                                     systemImage: metric.systemImage, summary: summary, lines: lines,
-                                     footnote: coverageNote)
+        let report = AssistantReport(title: "\(name) · \(period.title)", systemImage: systemImage, summary: summary,
+                                     lines: lines, footnote: footnote)
         return ("\(summary) \(seesCard)", report)
     }
 
+    /// Something measured all day, like heart rate: the average, lowest and highest over the period, then by day
+    /// or by month.
+    static func measurementReport(name: String, systemImage: String, overall: PeriodStatistics?,
+                                  buckets: [PeriodStatistics], byMonth: Bool, option: UnitOption,
+                                  period: AssistantPeriod) -> (summary: String, report: AssistantReport?) {
+        guard let overall, !buckets.isEmpty else {
+            return ("No \(name) is recorded in Apple Health \(period.phrase).", nil)
+        }
+        func text(_ quantity: HKQuantity) -> String { option.format(option.rounded(option.displayValue(from: quantity))) }
+        func number(_ quantity: HKQuantity) -> String {
+            option.formatNumber(option.rounded(option.displayValue(from: quantity)))
+        }
+        var summary = "\(name) \(period.phrase): average \(text(overall.value))"
+        if let lowest = overall.lowest, let highest = overall.highest {
+            summary += ", lowest \(text(lowest)), highest \(text(highest))"
+        }
+        summary += "."
+        if !byMonth {
+            summary += " Recorded on \(buckets.count) day\(buckets.count == 1 ? "" : "s")."
+        }
+        let lines = buckets.suffix(14).reversed().map { bucket in
+            let label = byMonth ? bucket.start.formatted(.dateTime.month(.abbreviated).year())
+                : bucket.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            var range: String?
+            if let lowest = bucket.lowest, let highest = bucket.highest, number(lowest) != number(highest) {
+                range = "\(number(lowest))–\(number(highest))"
+            }
+            return AssistantReport.Line(label: label, value: text(bucket.value), note: range)
+        }
+        let report = AssistantReport(title: "\(name) · \(period.title)", systemImage: systemImage, summary: summary,
+                                     lines: lines,
+                                     footnote: "\(byMonth ? "Monthly" : "Daily") averages with the range. \(sourcesNote)")
+        return ("\(summary) \(seesCard)", report)
+    }
+
+    /// A night is counted on the day it ends, and the day turns over at 6 PM so a night broken by time awake
+    /// around midnight stays one night.
+    private static let nightShift: TimeInterval = 6 * 3600
+
+    /// Time asleep each night in seconds, oldest first. Stretches from different sources overlap (a watch and a
+    /// phone both record the same night), so they're merged before they're added up.
+    static func sleepNights(_ intervals: [DateInterval], calendar: Calendar = .current) -> [AssistantDayValue] {
+        var merged: [DateInterval] = []
+        for interval in intervals.sorted(by: { $0.start < $1.start }) {
+            if let last = merged.last, interval.start <= last.end {
+                merged[merged.count - 1] = DateInterval(start: last.start, end: max(last.end, interval.end))
+            } else {
+                merged.append(interval)
+            }
+        }
+        var nights: [Date: TimeInterval] = [:]
+        for interval in merged {
+            nights[calendar.startOfDay(for: interval.end.addingTimeInterval(nightShift)), default: 0] += interval.duration
+        }
+        return nights.keys.sorted().map { AssistantDayValue(day: $0, value: nights[$0]!) }
+    }
+
+    /// "7h 12m".
+    static func duration(_ seconds: Double) -> String {
+        Duration.seconds((seconds / 60).rounded() * 60).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
+    }
+
     /// The newest readings, and for numbers how they moved over the period.
-    private func readings(of metric: Metric, samples: [HKSample], days: Int) -> String {
-        var summary = "\(metric.name) in the last \(Self.span(days)): \(samples.count) "
+    private func readings(of metric: Metric, samples: [HKSample], period: AssistantPeriod) -> String {
+        var summary = "\(metric.name) \(period.phrase): \(samples.count) "
             + (samples.count == 1 ? "entry." : "entries.")
         if let newest = samples.first, let text = reading(newest, of: metric) {
             summary += " Latest: \(text) on \(newest.startDate.formatted(date: .abbreviated, time: .omitted))."
@@ -611,7 +860,7 @@ final class AssistantActions {
                 AssistantReport.Line(label: sample.startDate.formatted(date: .abbreviated, time: .shortened), value: $0)
             }
         }
-        show(AssistantReport(title: "\(metric.name) · Last \(Self.span(days).capitalized)",
+        show(AssistantReport(title: "\(metric.name) · \(period.title)",
                              systemImage: metric.systemImage, summary: summary, lines: lines,
                              footnote: samples.count > lines.count ? "Showing the latest \(lines.count) of \(samples.count)." : nil))
         return "\(summary) \(Self.seesCard)"

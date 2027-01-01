@@ -182,7 +182,7 @@ struct AssistantPreparingTests {
         }
         // It's read, whatever Health has, and nothing is prepared.
         #expect(asked.proposals.isEmpty)
-        #expect(asked.reply.hasPrefix("Caffeine in the last day") || asked.reply.hasPrefix("No Caffeine is recorded")
+        #expect(asked.reply.hasPrefix("Caffeine today") || asked.reply.hasPrefix("No Caffeine is recorded")
                 || asked.reply.hasPrefix("Health data couldn't be read"))
     }
 
@@ -287,7 +287,132 @@ struct AssistantPreparingTests {
 
         let none = AssistantActions.totalsReport(of: water, totals: [DailyTotal(day: today, sum: nil)],
                                                  option: option, goal: 2000)
-        #expect(none.summary == "No Water is recorded in Apple Health in the last day." && none.report == nil)
+        #expect(none.summary == "No Water is recorded in Apple Health today." && none.report == nil)
+    }
+
+    // MARK: Health data Logalyst doesn't log
+
+    /// What's asked about is looked up among the metrics and the read-only Health data together.
+    @Test(arguments: [
+        ("steps", "stepCount"), ("Step Count", "stepCount"), ("my steps", "stepCount"),
+        ("distance", "distanceWalkingRunning"), ("walking distance", "distanceWalkingRunning"),
+        ("calories burned", "activeEnergyBurned"), ("active calories", "activeEnergyBurned"),
+        ("calories", "dietaryEnergyConsumed"), ("exercise", "appleExerciseTime"), ("stairs", "flightsClimbed"),
+        ("heart rate", "heartRate"), ("pulse", "heartRate"), ("resting heart rate", "restingHeartRate"),
+        ("hrv", "heartRateVariabilitySDNN"), ("blood oxygen", "oxygenSaturation"), ("sleep", "sleepAnalysis"),
+        ("hours of sleep", "sleepAnalysis"), ("weight", "bodyMass"), ("water", "dietaryWater"),
+    ])
+    func findsHealthDataByName(text: String, id: String) {
+        let candidates = Metric.all.map { (id: $0.id, terms: [$0.name] + $0.keywords) }
+            + HealthReading.all.map { (id: $0.id, terms: $0.terms) }
+        guard case .one(let match) = AssistantLookup.best(text, among: candidates, terms: \.terms) else {
+            Issue.record("\(text) didn't match one thing")
+            return
+        }
+        #expect(match.id == id)
+    }
+
+    @Test func readsThePeriodTheUserNamed() throws {
+        var calendar = Calendar.current
+        calendar.timeZone = .current
+        let june = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 9)))
+        let thisYear = AssistantLookup.period(in: "How's my steps for this year", now: june)
+        #expect(thisYear == AssistantPeriod(days: 161, isYearToDate: true))
+        #expect(AssistantLookup.period(in: "steps for the year", now: june)?.isYearToDate == true)
+        #expect(AssistantLookup.period(in: "steps over the past year", now: june) == AssistantPeriod(days: 365))
+        #expect(AssistantLookup.period(in: "sleep in the last 3 months") == AssistantPeriod(days: 90))
+        #expect(AssistantLookup.period(in: "my weight over two weeks") == AssistantPeriod(days: 14))
+        #expect(AssistantLookup.period(in: "steps in the last 90 days") == AssistantPeriod(days: 90))
+        #expect(AssistantLookup.period(in: "water this month") == AssistantPeriod(days: 30))
+        #expect(AssistantLookup.period(in: "how many steps today") == AssistantPeriod(days: 1))
+        #expect(AssistantLookup.period(in: "how many steps") == nil)
+        // Nothing reaches back further than a year and a day.
+        #expect(AssistantLookup.period(in: "the last 5 years")?.days == 366)
+        #expect(AssistantPeriod(days: 161, isYearToDate: true).phrase == "so far this year")
+        #expect(AssistantPeriod(days: 7).phrase == "in the last 7 days")
+        #expect(AssistantPeriod(days: 7).title == "Last 7 Days")
+    }
+
+    @Test func listsALongPeriodByMonth() throws {
+        let calendar = Calendar.current
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 2, hour: 12)))
+        func day(_ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: month, day: day))! }
+        let days = [AssistantDayValue(day: day(1, 5), value: 4000), AssistantDayValue(day: day(1, 6), value: 6000),
+                    AssistantDayValue(day: day(2, 1), value: 9000), AssistantDayValue(day: day(3, 2), value: 1000)]
+        let steps = try #require(HealthReading.all.first { $0.id == "stepCount" }?.option)
+        let result = AssistantActions.dailyReport(
+            name: "Steps", systemImage: "figure.walk", days: days, period: AssistantPeriod(days: 61, isYearToDate: true),
+            format: steps.format, round: steps.rounded, footnote: nil, now: now)
+        #expect(result.summary.hasPrefix("Steps so far this year: recorded on 4 days, 20,000 steps in all. On those "
+            + "days the average is 5,000 steps a day, highest 9,000 steps, lowest 1,000 steps. Today so far: 1,000 steps."))
+        let report = try #require(result.report)
+        #expect(report.title == "Steps · This Year")
+        #expect(report.lines.map(\.value) == ["1,000 steps", "9,000 steps", "10,000 steps"])
+        #expect(report.lines.last?.note == "2 days · 5,000 steps a day")
+    }
+
+    @Test func addsUpSleepWithoutCountingOverlapsTwice() throws {
+        let calendar = Calendar.current
+        func time(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 5, day: day, hour: hour, minute: minute))!
+        }
+        func stretch(_ start: Date, _ end: Date) -> DateInterval { DateInterval(start: start, end: end) }
+        let nights = AssistantActions.sleepNights([
+            // A watch's stages, with time awake around midnight, and a phone's record of the same night.
+            stretch(time(10, 23), time(10, 23, 50)), stretch(time(11, 0, 10), time(11, 3)),
+            stretch(time(11, 3), time(11, 7)), stretch(time(10, 23, 30), time(11, 6)),
+            // The next night, and a nap.
+            stretch(time(11, 22, 30), time(12, 6, 30)), stretch(time(12, 14), time(12, 14, 30)),
+        ], calendar: calendar)
+        #expect(nights.map(\.day) == [time(11, 0), time(12, 0)])
+        let asleep: [Double] = [28800, 30600]
+        #expect(nights.map(\.value) == asleep)
+        #expect(AssistantActions.duration(7.2 * 3600) == "7h 12m")
+
+        let result = AssistantActions.dailyReport(
+            name: "Sleep", systemImage: "bed.double", days: nights, period: AssistantPeriod(days: 7), adds: false,
+            noun: "night", format: AssistantActions.duration, footnote: nil, now: time(12, 20))
+        #expect(result.summary.hasPrefix("Sleep in the last 7 days: recorded on 2 nights. On those nights the "
+            + "average is 8h 15m a night, longest 8h 30m, shortest 8h."))
+    }
+
+    @Test func summarizesAMeasurementOverThePeriod() throws {
+        let option = try #require(HealthReading.all.first { $0.id == "heartRate" }?.option)
+        func bpm(_ value: Double) -> HKQuantity { HKQuantity(unit: option.unit, doubleValue: value) }
+        let today = Calendar.current.startOfDay(for: .now)
+        let overall = PeriodStatistics(start: today, value: bpm(71.6), lowest: bpm(48), highest: bpm(162))
+        let result = AssistantActions.measurementReport(
+            name: "Heart Rate", systemImage: "heart", overall: overall, buckets: [overall], byMonth: false,
+            option: option, period: AssistantPeriod(days: 7))
+        #expect(result.summary.hasPrefix("Heart Rate in the last 7 days: average 72 bpm, lowest 48 bpm, highest "
+            + "162 bpm. Recorded on 1 day."))
+        let line = result.report?.lines.first
+        #expect(line?.value == "72 bpm")
+        #expect(line?.note == "48–162")
+        let none = AssistantActions.measurementReport(
+            name: "Heart Rate", systemImage: "heart", overall: nil, buckets: [], byMonth: false, option: option,
+            period: AssistantPeriod(days: 7))
+        #expect(none.report == nil)
+    }
+
+    @Test func saysWhatItCannotReadInItsOwnWords() async {
+        let actions = AssistantActions(health: HealthStore(syncs: false), goals: NutritionGoals(),
+                                       context: HealthLoggerApp.sharedContainer.mainContext)
+        var reports: [AssistantReport] = []
+        actions.show = { reports.append($0) }
+        actions.userText = "how is my vo2 max"
+        let reply = await actions.history(metric: "vo2 max", days: 7)
+        #expect(reply.hasPrefix("Logalyst can't read \"vo2 max\" from Apple Health."))
+        #expect(reports.count == 1)
+        #expect(reports.first?.isNotice == true)
+        #expect(reports.first?.summary == reply)
+
+        // Steps aren't something to log.
+        reports = []
+        actions.userText = "log 5000 steps"
+        let steps = await actions.prepareQuantity(metric: "steps", amount: 5000, unit: nil)
+        #expect(steps.hasPrefix("Steps is read from Apple Health, not logged in Logalyst"))
+        #expect(reports.first?.isNotice == true)
     }
 
     /// The tools' lists of names are written out for the model, so they have to keep up with the metrics.
@@ -397,7 +522,8 @@ struct AssistantModelTests {
     @Test(arguments: ["log my weight", "log a glass of water", "Is my blood pressure normal?",
                       "How am I doing today?", "write me a poem about cats", "what can you do?", "hi",
                       "delete my last entry", "How much water did I drink this week?", "how much caffeine have I had",
-                      "how's my weight trending this month"])
+                      "how's my weight trending this month", "How's my steps for this year",
+                      "how did I sleep this week", "what's my heart rate been lately", "log 5000 steps"])
     func preparesNothingUnasked(text: String) async throws {
         #expect(try await cards(after: [text]).isEmpty)
     }

@@ -50,7 +50,8 @@ enum Assistant {
 
         When the user asks about what they have logged or recorded, such as how they are doing today, how much \
         or how many this week, or how something is trending, always use a tool to read it first and answer only \
-        from the result. Never make up a number.
+        from the result. That includes what Apple Health records by itself, like steps, heart rate and sleep. \
+        Never make up a number.
 
         You are not a doctor. Do not diagnose, say whether a reading is good or bad, or give medical advice. For \
         that, suggest a health professional.
@@ -254,13 +255,13 @@ nonisolated struct TodaySummaryTool: Tool {
 nonisolated struct HistoryTool: Tool {
     let actions: AssistantActions
     let name = "history"
-    let description = "Reads one metric or symptom over the last days: daily totals for intake like water, or the readings for measurements like weight or blood pressure."
+    let description = "Reads one metric, symptom or kind of Apple Health data over the last days: daily totals for water, calories or steps, or the readings for weight, blood pressure, heart rate or sleep."
 
     @Generable
     nonisolated struct Arguments {
-        @Guide(description: "The metric's or symptom's name, such as Weight or Headache")
+        @Guide(description: "Its name, such as Weight, Headache, Steps, Heart Rate or Sleep")
         var metric: String
-        @Guide(description: "How many days back, counting today. 7 for a week, 30 for a month.", .range(1...30))
+        @Guide(description: "How many days back, counting today. 7 for a week, 30 for a month, 365 for a year.", .range(1...366))
         var days: Int
     }
 
@@ -393,7 +394,12 @@ final class AssistantConversation {
                 message.text = message.proposals.count == 1 ? "Here's what I prepared. Tap Log to save it."
                     : "Here's what I prepared. Tap Log on each one to save it."
             } else if !message.reports.isEmpty {
-                message.text = message.reports.map(\.summary).joined(separator: "\n\n")
+                // The model may read the same thing twice.
+                var summaries: [String] = []
+                for summary in message.reports.map(\.summary) where !summaries.contains(summary) {
+                    summaries.append(summary)
+                }
+                message.text = summaries.joined(separator: "\n\n")
             }
             message.text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if message.text.isEmpty, message.proposals.isEmpty, message.reports.isEmpty {

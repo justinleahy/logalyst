@@ -148,7 +148,7 @@ private struct MessageView: View {
                         .padding(.vertical, 8)
                         .accessibilityLabel("Logalyst is answering")
                 }
-                ForEach(message.reports) { ReportCard(report: $0) }
+                ForEach(message.reports.filter { !$0.isNotice }) { ReportCard(report: $0) }
                 ForEach(message.proposals) { proposal in
                     ProposalCard(proposal: proposal, confirm: { confirm(proposal) }, dismiss: { dismiss(proposal) })
                 }

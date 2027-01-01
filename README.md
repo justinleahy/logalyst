@@ -229,7 +229,10 @@ iPhones that have used Logalyst before go straight to the app.
   until you tap *Log* on the card, and *Dismiss* drops it. Ask what's recorded ("How am I doing today?", "How much
   water did I drink this week?", "How's my weight trending this month?") and it answers with a card of today's
   intake against your goals, a metric's daily totals, or its latest readings, read from Health (every app's
-  data, like the Nutrition tab). Apple Intelligence's on-device model only chooses what to do. The amounts,
+  data, like the Nutrition tab). It also answers from Health data Logalyst doesn't log ("How are my steps this
+  year?", "How did I sleep this week?"): steps, distance, active energy, exercise minutes, flights climbed, heart
+  rate, resting heart rate, heart rate variability, blood oxygen, respiratory rate and sleep, read-only, after
+  Health's permission sheet the first time. A question can reach back a year, listed by month. Apple Intelligence's on-device model only chooses what to do. The amounts,
   totals and averages are worked out by the app, and an entry is only prepared from what you wrote: an amount or
   reading you didn't give isn't guessed, the unit you wrote beside a number is the one used, a symptom's severity
   comes from your words, and amounts outside a metric's range are refused. It doesn't interpret readings or give
