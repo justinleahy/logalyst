@@ -2,10 +2,12 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
-## Unreleased — Ask Logalyst
+## 1.2 (36) — TestFlight
 
-Not in a build yet. On the `feat/logalyst-chat-agent` branch, checked in the iOS 27.0 simulator with Apple
-Intelligence's on-device model; it still needs checking on a physical iPhone.
+Prepared on January 1, 2027. All 323 unit and HealthKit tests passed on iOS 27.0 before the saved-food tests
+were added; the 25 assistant logic tests (with those), the saved-food check against the on-device model and both
+assistant UI tests passed after. The assistant was used by hand in the iOS 27.0 simulator. The iOS 26.5
+simulator can't run the model on the build Mac, so iOS 26 and a physical iPhone still need checking.
 
 Ask Logalyst is an assistant you can talk to, at the top of the Log tab on iPhones with Apple Intelligence
 (iOS 26 or later). Say what to log and tap Log on the card it prepares, or ask how today, this week or this month
