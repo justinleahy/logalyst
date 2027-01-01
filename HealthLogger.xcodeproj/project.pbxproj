@@ -13,6 +13,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		0A00000000000000000000B0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0A0000000000000000000030;
+			remoteInfo = HealthLogger;
+		};
 		0A0000000000000000000051 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0A0000000000000000000001 /* Project object */;
@@ -73,6 +80,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0A0000000000000000000024 /* HealthLoggerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HealthLoggerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000020 /* HealthLogger.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthLogger.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000021 /* HealthLoggerWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthLoggerWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000022 /* HealthLoggerWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HealthLoggerWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -88,6 +96,11 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		0A0000000000000000000017 /* HealthLoggerTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HealthLoggerTests;
+			sourceTree = "<group>";
+		};
 		0A0000000000000000000010 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Shared;
@@ -126,6 +139,12 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		0A00000000000000000000B1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0A0000000000000000000041 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -161,6 +180,7 @@
 			isa = PBXGroup;
 			children = (
 				0A0000000000000000000011 /* HealthLogger */,
+				0A0000000000000000000017 /* HealthLoggerTests */,
 				0A0000000000000000000012 /* HealthLoggerWatch */,
 				0A0000000000000000000010 /* Shared */,
 				0A0000000000000000000016 /* AppShortcuts */,
@@ -179,6 +199,7 @@
 				0A0000000000000000000021 /* HealthLoggerWatch.app */,
 				0A0000000000000000000022 /* HealthLoggerWidgets.appex */,
 				0A0000000000000000000023 /* HealthLoggerWatchWidgets.appex */,
+				0A0000000000000000000024 /* HealthLoggerTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -201,6 +222,27 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0A0000000000000000000034 /* HealthLoggerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A0000000000000000000065 /* Build configuration list for PBXNativeTarget "HealthLoggerTests" */;
+			buildPhases = (
+				0A00000000000000000000B2 /* Sources */,
+				0A00000000000000000000B1 /* Frameworks */,
+				0A00000000000000000000B3 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				0A00000000000000000000B4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0A0000000000000000000017 /* HealthLoggerTests */,
+			);
+			name = HealthLoggerTests;
+			packageProductDependencies = ();
+			productName = HealthLoggerTests;
+			productReference = 0A0000000000000000000024 /* HealthLoggerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		0A0000000000000000000030 /* HealthLogger */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0A0000000000000000000061 /* Build configuration list for PBXNativeTarget "HealthLogger" */;
@@ -325,6 +367,10 @@
 					0A0000000000000000000033 = {
 						CreatedOnToolsVersion = 27.0;
 					};
+					0A0000000000000000000034 = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 0A0000000000000000000030;
+					};
 				};
 			};
 			buildConfigurationList = 0A0000000000000000000060 /* Build configuration list for PBXProject "HealthLogger" */;
@@ -345,11 +391,18 @@
 				0A0000000000000000000031 /* HealthLoggerWatch */,
 				0A0000000000000000000032 /* HealthLoggerWidgets */,
 				0A0000000000000000000033 /* HealthLoggerWatchWidgets */,
+				0A0000000000000000000034 /* HealthLoggerTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		0A00000000000000000000B3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0A0000000000000000000042 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -381,6 +434,12 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		0A00000000000000000000B2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0A0000000000000000000040 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -412,6 +471,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0A00000000000000000000B4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0A0000000000000000000030 /* HealthLogger */;
+			targetProxy = 0A00000000000000000000B0 /* PBXContainerItemProxy */;
+		};
 		0A0000000000000000000052 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 0A0000000000000000000031 /* HealthLoggerWatch */;
@@ -721,6 +785,34 @@
 			};
 			name = Release;
 		};
+		0A000000000000000000007A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.justinleahy.HealthLoggerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HealthLogger.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HealthLogger";
+			};
+			name = Debug;
+		};
+		0A000000000000000000007B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.justinleahy.HealthLoggerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HealthLogger.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HealthLogger";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -765,6 +857,15 @@
 			buildConfigurations = (
 				0A0000000000000000000078 /* Debug */,
 				0A0000000000000000000079 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0A0000000000000000000065 /* Build configuration list for PBXNativeTarget "HealthLoggerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A000000000000000000007A /* Debug */,
+				0A000000000000000000007B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

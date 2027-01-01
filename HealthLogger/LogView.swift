@@ -20,17 +20,19 @@ struct LogView: View {
                     }
                     ForEach(MetricCategory.allCases) { category in
                         Section {
+                            if category == .body { tapeLink(part: .neck) }
                             ForEach(Metric.metrics(in: category)) { row(for: $0) }
                         } header: {
                             Label(category.title, systemImage: category.systemImage)
                         }
                     }
                 } else {
+                    if let part = BodyPart.search(search) { tapeLink(part: part) }
                     ForEach(searchResults) { row(for: $0) }
                 }
             }
             .overlay {
-                if !search.isEmpty && searchResults.isEmpty {
+                if !search.isEmpty && searchResults.isEmpty && BodyPart.search(search) == nil {
                     ContentUnavailableView.search(text: search)
                 }
             }
@@ -43,6 +45,23 @@ struct LogView: View {
 
     private var searchResults: [Metric] {
         Metric.search(search)
+    }
+
+    private func tapeLink(part: BodyPart) -> some View {
+        NavigationLink {
+            TapeMeasurementsView(part: part)
+        } label: {
+            Label {
+                VStack(alignment: .leading) {
+                    Text("Tape Measurements")
+                    Text(search.isEmpty ? "Bluetooth or manual entry" : part.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "figure.arms.open")
+            }
+        }
     }
 
     private func row(for metric: Metric) -> some View {

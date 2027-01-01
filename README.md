@@ -1,13 +1,14 @@
 # Logalyst
 
-An iPhone + Apple Watch app for manually logging health data that Apple Watch doesn't capture, written straight into Apple Health (HealthKit).
+An iPhone + Apple Watch app for logging health data that Apple Watch doesn't capture. Entries go to Apple Health
+(HealthKit) when it has a matching type. Other tape measurements stay on the iPhone.
 
 ## What you can log
 
 | Category | Metrics |
 | --- | --- |
 | Vitals | Blood pressure, blood glucose (with before/after meal), body temperature |
-| Body | Weight, body fat %, lean body mass, waist circumference |
+| Body | Weight, body fat %, lean body mass, [12 tape measurements](#tape-measurements) |
 | Intake | Water, caffeine, alcoholic drinks, calories, protein, carbs, fat, saturated fat, sugar, fiber, cholesterol, sodium |
 | Symptoms & events | 18 symptoms with severity (and optional duration), inhaler use, toothbrushing (duration), sexual activity (with protection used) |
 
@@ -92,8 +93,8 @@ An iPhone + Apple Watch app for manually logging health data that Apple Watch do
 - **iCloud:** saved foods, recipes, supplies and settings (units, goals, favorites, presets, log reminders and Suggest
   Goals answers) sync to the app's private database in the user's iCloud account, with every field end-to-end
   encrypted (CloudKit encrypted values), so they carry over to a new or second iPhone. The most recent edit to
-  a setting wins. Without iCloud they stay on the device. Health data is synced by the Health app itself, and the
-  Watch still gets its settings from the iPhone.
+  a setting wins. Without iCloud they stay on the device. The Health app handles sync for entries saved to Health.
+  Local tape measurements stay on this iPhone. The Watch still gets its settings from the iPhone.
 - **History** tab lists everything logged from either device; swipe to delete, or tap an entry to fix it. Health
   can't change a saved entry, so editing saves the corrected one and then deletes the original. Foods can't be
   edited, only deleted or logged again.
@@ -124,13 +125,45 @@ An iPhone + Apple Watch app for manually logging health data that Apple Watch do
   opening the app, and *Log Metric* opens the entry screen for the metric you pick. Add them to Control Center.
 - Widgets read Health directly. While the phone is locked, Health can't be read, so they show the last values
   they read (daily totals reset at midnight). Logging from a widget asks you to unlock first.
-- Every sample is tagged `HKMetadataKeyWasUserEntered`, so Health shows it as manually entered.
+- Every Health sample is tagged `HKMetadataKeyWasUserEntered`, including readings you review and save from a tape.
 - **Tip Jar:** in **Options → Tip Jar**, optional tips (consumable in-app purchases) support the app. They don't
   unlock anything.
 
+## Tape measurements
+
+On iPhone, open **Log → Body Measurements → Tape Measurements**. Choose a body part and follow the placement
+hint. The sequence is neck, shoulders, chest, waist, abdomen, hips, then left and right upper arms, thighs and
+calves. Each side has its own history. You can search Log for a body part to start there.
+
+1. Type a measurement, or wake a RENPHO RF-BMF01. Set the tape to **centimeters** and **circumference mode**.
+   Tap **M** to change units or hold it to switch modes. Close any other app connected to the tape.
+   Tap **Connect Bluetooth Tape**, allow Bluetooth access and select **ES-Tape**.
+2. Extend the tape and compare the live reading with the display. Press the tape's checkmark button or tap
+   **Hold Reading**. The value stays put when the tape retracts. **Retake** clears it.
+3. Choose cm or in, check the date and tap **Save**. Only Save logs an entry. Tap the next body part to keep
+   measuring on the same connection. If the tape falls asleep, extend it slightly to help it reconnect.
+4. Review the chart and entries for each body part below the form or open **History**. Tap an entry to correct
+   it or swipe to delete it.
+
+Waist measurements go to Health, as do hips on iOS 27.3 and later. Their individual Health entry forms also
+accept tape readings. Other measurements use a protected local file marked for exclusion from backups. They
+don't sync to iCloud or another phone. Hip entries made on earlier iOS versions remain visible and editable
+on the original phone after an upgrade. Local measurements follow **Options → Units → Waist Circumference**.
+
+The read-only adapter follows the [observed ES-Tape protocol](https://github.com/akunopaka/smart-e-tape-measure-web-bluetooth/blob/main/docs/protocol.md).
+It accepts metric notifications and can display inches alongside the centimeter reading. Other unit codes
+are unverified. The [RF-BMF01 manual](https://renpho.com/pages/005) describes a 2.1 cm difference between
+length and circumference modes. Logalyst uses the reported value without applying an additional offset.
+No raw packets or Bluetooth identifiers are saved.
+
+Run the **HealthLogger** scheme's tests with **Product → Test** on an iPhone simulator. To verify the radio
+on a physical iPhone, compare several lengths with the tape, press the button once, retract, and check that
+Save adds one entry. Switch sides and verify the previous value is cleared. Allow an idle disconnect, wake the
+tape, and check that a new live reading arrives. Delete any trial entries.
+
 ## Running it
 
-1. Open `HealthLogger.xcodeproj` in Xcode.
+1. Open `HealthLogger.xcodeproj` in Xcode 27.3 or later. The hip circumference type needs the iOS 27.3 SDK.
 2. For **all four** targets (`HealthLogger`, `HealthLoggerWatch`, `HealthLoggerWidgets` and
    `HealthLoggerWatchWidgets`), open *Signing & Capabilities* and pick your Team.
    If Xcode says the bundle ID is taken, change the `com.justinleahy` prefix on every target (the Watch target's

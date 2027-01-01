@@ -5,6 +5,8 @@ struct EntryView: View {
     let metric: Metric
     /// An entry to change. Health can't edit a sample, so saving logs the new values and then deletes this one.
     var editing: LoggedEntry?
+    /// When editing from a tape session, stay in the unit the user is viewing.
+    var initialUnit: UnitOption?
 
     @Environment(HealthStore.self) private var health
     @Environment(\.dismiss) private var dismiss
@@ -14,6 +16,7 @@ struct EntryView: View {
     @State private var hasDuration = false
     @State private var option: UnitOption?
     @State private var value: Double?
+    @State private var tape = SmartTape()
     @State private var systolic: Double?
     @State private var diastolic: Double?
     @State private var severity = Severity.mild
@@ -56,6 +59,8 @@ struct EntryView: View {
                 }
             }
         }
+        .disabled(isSaving)
+        .tapeSession(tape)
         .navigationTitle(metric.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -87,13 +92,15 @@ struct EntryView: View {
     private func quantitySection(options: [UnitOption], isGlucose: Bool) -> some View {
         if let option {
             Section {
-                HStack {
-                    TextField(option.format(option.defaultValue), value: $value,
-                              format: .number.precision(.fractionLength(0...option.fractionDigits)))
-                        .keyboardType(option.fractionDigits > 0 ? .decimalPad : .numberPad)
-                        .font(.title2.monospacedDigit())
-                        .focused($focusedField, equals: .value)
-                    Text(option.label).foregroundStyle(.secondary)
+                if !tape.isMeasuring {
+                    HStack {
+                        TextField(option.format(option.defaultValue), value: $value,
+                                  format: .number.precision(.fractionLength(0...option.fractionDigits)))
+                            .keyboardType(option.fractionDigits > 0 ? .decimalPad : .numberPad)
+                            .font(.title2.monospacedDigit())
+                            .focused($focusedField, equals: .value)
+                        Text(option.label).foregroundStyle(.secondary)
+                    }
                 }
                 if options.count > 1 {
                     Picker("Unit", selection: unitBinding) {
@@ -107,9 +114,15 @@ struct EntryView: View {
                     }
                 }
             } footer: {
-                Text("Valid range: \(option.format(option.range.lowerBound)) – \(option.format(option.range.upperBound))")
+                VStack(alignment: .leading, spacing: 4) {
+                    if let tapePart { Text(tapePart.placement) }
+                    Text("Valid range: \(option.format(option.range.lowerBound)) – \(option.format(option.range.upperBound))")
+                }
             }
-            presetsSection(option: option)
+            if supportsTape {
+                TapeSection(tape: tape, unit: option)
+            }
+            if !tape.isMeasuring { presetsSection(option: option) }
         }
     }
 
@@ -233,6 +246,16 @@ struct EntryView: View {
         if case .symptom = metric.kind { true } else { false }
     }
 
+    private var tapePart: BodyPart? { BodyPart.allCases.first { $0.metric == metric } }
+    private var supportsTape: Bool { tapePart != nil }
+
+    /// While measuring, a prefilled value or a moving tape must never enable Save.
+    private var quantityValue: Double? {
+        guard tape.isMeasuring else { return value }
+        guard let held = tape.reading.held else { return nil }
+        return option?.displayLength(centimeters: held)
+    }
+
     /// Switching units converts the typed value so it still means the same amount.
     private var unitBinding: Binding<UnitOption?> {
         Binding {
@@ -240,7 +263,7 @@ struct EntryView: View {
         } set: { newOption in
             if let old = option, let new = newOption, let current = value {
                 let converted = new.displayValue(current, from: old)
-                value = (converted / new.step).rounded() * new.step
+                value = supportsTape ? converted : (converted / new.step).rounded() * new.step
             }
             option = newOption
         }
@@ -249,7 +272,7 @@ struct EntryView: View {
     private var isValid: Bool {
         switch metric.kind {
         case .quantity:
-            guard let option, let value else { return false }
+            guard let option, let value = quantityValue else { return false }
             return option.range.contains(value)
         case .bloodPressure:
             guard let systolic, let diastolic else { return false }
@@ -274,7 +297,7 @@ struct EntryView: View {
             if metric.category == .body || metric.category == .vitals {
                 value = await health.latestValue(for: metric, option: preferred)
             }
-            focusedField = .value
+            if !supportsTape { focusedField = .value }
         case .bloodPressure:
             if let last = await health.latestBloodPressure() {
                 systolic = last.systolic
@@ -291,13 +314,13 @@ struct EntryView: View {
         date = sample.startDate
         switch metric.kind {
         case .quantity:
-            guard let preferred = health.unitOption(for: metric),
+            guard let preferred = initialUnit ?? health.unitOption(for: metric),
                   let quantity = (sample as? HKQuantitySample)?.quantity else { return }
             option = preferred
             value = preferred.displayValue(from: quantity)
             let storedMealTime = sample.metadata?[HKMetadataKeyBloodGlucoseMealTime] as? Int
             mealTime = BloodGlucoseMealTime.allCases.first { $0.healthKitValue?.rawValue == storedMealTime } ?? .unspecified
-            focusedField = .value
+            if !supportsTape { focusedField = .value }
         case .bloodPressure:
             if let correlation = sample as? HKCorrelation, let values = health.bloodPressureValues(correlation) {
                 systolic = values.systolic
@@ -320,7 +343,7 @@ struct EntryView: View {
     }
 
     private func save() {
-        guard !isSaving else { return }
+        guard !isSaving, isValid else { return }
         isSaving = true
         Task {
             do {
@@ -350,7 +373,7 @@ struct EntryView: View {
     private func saveEntry() async throws {
         switch metric.kind {
         case .quantity:
-            guard let option, let value else { return }
+            guard let option, let value = quantityValue else { return }
             try await health.saveQuantity(metric, value: value, option: option, date: date, mealTime: mealTime)
         case .bloodPressure:
             guard let systolic, let diastolic else { return }

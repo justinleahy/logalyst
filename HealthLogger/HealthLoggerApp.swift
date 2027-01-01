@@ -11,6 +11,7 @@ struct HealthLoggerApp: App {
     @State private var health: HealthStore
     @State private var goals: NutritionGoals
     @State private var reminders: LogReminders
+    @State private var measurements = BodyMeasurementStore()
     // Created at launch so it can finish tips that complete while the app is closed.
     @State private var tipJar = TipJar()
     private let container: ModelContainer
@@ -48,6 +49,7 @@ struct HealthLoggerApp: App {
                 .environment(health)
                 .environment(goals)
                 .environment(reminders)
+                .environment(measurements)
                 .environment(refillReminders)
                 .environment(tipJar)
                 .modelContainer(container)

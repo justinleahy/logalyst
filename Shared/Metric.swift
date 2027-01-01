@@ -324,13 +324,27 @@ extension Metric {
                ])),
         Metric(id: "leanBodyMass", name: "Lean Body Mass", category: .body, systemImage: "figure.strengthtraining.traditional",
                kind: .quantity(.leanBodyMass, massOptions(defaultKg: 55)), onWatch: false),
-        Metric(id: "waistCircumference", name: "Waist Circumference", category: .body, systemImage: "ruler",
-               kind: .quantity(.waistCircumference, [
-                   UnitOption(unit: .meterUnit(with: .centi), label: "cm", system: .metric,
-                              range: 40...200, step: 0.5, defaultValue: 85, fractionDigits: 1),
-                   UnitOption(unit: .inch(), label: "in", system: .us,
-                              range: 15...80, step: 0.5, defaultValue: 34, fractionDigits: 1),
-               ]), onWatch: false),
+        waist,
+    ] + [hip].compactMap { $0 }
+
+    static let waist = Metric(id: "waistCircumference", name: "Waist Circumference", category: .body,
+                              systemImage: "ruler", kind: .quantity(.waistCircumference, circumferenceOptions),
+                              onWatch: false)
+
+    static let hip: Metric? = {
+        guard #available(iOS 27.3, watchOS 27.3, *) else { return nil }
+        return Metric(id: "hipCircumference", name: "Hip Circumference", category: .body,
+                      systemImage: "ruler", kind: .quantity(.hipCircumference, circumferenceOptions),
+                      onWatch: false, keywords: ["Hips"])
+    }()
+
+    static let circumferenceCentimeters = UnitOption(unit: .meterUnit(with: .centi), label: "cm", system: .metric,
+                                                    range: 40...200, step: 0.5, defaultValue: 85, fractionDigits: 2)
+
+    private static let circumferenceOptions = [
+        circumferenceCentimeters,
+        UnitOption(unit: .inch(), label: "in", system: .us,
+                   range: 15...80, step: 0.5, defaultValue: 34, fractionDigits: 2),
     ]
 
     private static func massOptions(defaultKg: Double) -> [UnitOption] {
