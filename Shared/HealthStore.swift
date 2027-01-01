@@ -45,6 +45,15 @@ struct DailyTotal: Identifiable {
     }
 }
 
+/// A quantity over one stretch of time: the sum for something that adds up, like steps, or the average for a
+/// measurement like heart rate, with its lowest and highest.
+struct PeriodStatistics {
+    let start: Date
+    let value: HKQuantity
+    let lowest: HKQuantity?
+    let highest: HKQuantity?
+}
+
 extension Error {
     /// True when Health refused because the device is locked. Health data is encrypted until the next unlock.
     nonisolated var isHealthDataLocked: Bool {
@@ -173,6 +182,16 @@ final class HealthStore {
             HKQuantityType(.height), HKQuantityType(.bodyMass), HKQuantityType(.basalEnergyBurned),
             HKCharacteristicType(.dateOfBirth), HKCharacteristicType(.biologicalSex),
         ])
+    }
+
+    /// Asks to read types Logalyst doesn't log, like steps and sleep, the first time the assistant is asked about
+    /// one. Health only shows its sheet for types it hasn't asked about before.
+    func requestReadAuthorization(for types: Set<HKObjectType>) async throws {
+        guard isAvailable else { return }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "SkipHealthAuthorization") { return }
+        #endif
+        try await store.requestAuthorization(toShare: [], read: types)
     }
 
     func loadPreferredUnits() async {
@@ -778,6 +797,45 @@ final class HealthStore {
             totals.append(DailyTotal(day: statistics.startDate, sum: statistics.sumQuantity()))
         }
         return totals
+    }
+
+    /// A quantity from every source in Health, in buckets of `interval` from `start`: sums for cumulative types,
+    /// otherwise the average, lowest and highest. Buckets with nothing recorded are left out.
+    func statistics(of id: HKQuantityTypeIdentifier, from start: Date, to end: Date,
+                    every interval: DateComponents) async throws -> [PeriodStatistics] {
+        let type = HKQuantityType(id)
+        let isCumulative = type.aggregationStyle == .cumulative
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: type, predicate: HKQuery.predicateForSamples(withStart: start, end: end)),
+            options: isCumulative ? .cumulativeSum : [.discreteAverage, .discreteMin, .discreteMax],
+            anchorDate: start, intervalComponents: interval)
+        let collection = try await descriptor.result(for: store)
+        var result: [PeriodStatistics] = []
+        collection.enumerateStatistics(from: start, to: end) { statistics, _ in
+            guard statistics.startDate < end else { return }
+            if isCumulative {
+                guard let sum = statistics.sumQuantity() else { return }
+                result.append(PeriodStatistics(start: statistics.startDate, value: sum, lowest: nil, highest: nil))
+            } else if let average = statistics.averageQuantity() {
+                result.append(PeriodStatistics(start: statistics.startDate, value: average,
+                                               lowest: statistics.minimumQuantity(),
+                                               highest: statistics.maximumQuantity()))
+            }
+        }
+        return result
+    }
+
+    /// The stretches recorded as asleep that ended in the period, from every source. They can overlap.
+    func sleepIntervals(from start: Date, to end: Date) async throws -> [DateInterval] {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis),
+                                         predicate: HKQuery.predicateForSamples(withStart: start, end: end,
+                                                                                options: .strictEndDate))],
+            sortDescriptors: [SortDescriptor(\.startDate)])
+        let asleep = HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue)
+        return try await descriptor.result(for: store)
+            .filter { asleep.contains($0.value) }
+            .map { DateInterval(start: $0.startDate, end: $0.endDate) }
     }
 
     private func entry(for sample: HKSample) -> LoggedEntry? {

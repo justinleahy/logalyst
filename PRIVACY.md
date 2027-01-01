@@ -31,6 +31,10 @@ With your permission, Logalyst uses Apple Health (HealthKit) to:
 - **Read** that same kind of data to show your history, prefill your last reading, show today's totals and
   charts, and power the widgets and Watch complications. Nutrition totals include data that other apps have saved
   to Health.
+- **Answer questions in Ask Logalyst:** the first time you ask the assistant about something Logalyst doesn't log,
+  it asks to read your steps, walking and running distance, active energy, exercise minutes, flights climbed,
+  heart rate, resting heart rate, heart rate variability, blood oxygen, respiratory rate and sleep. It reads them
+  only to answer what you ask, never saves or changes them, and you can allow all, some or none.
 - **Suggest goals:** if you open Suggest Goals, read your height, weight, date of birth, sex and resting energy to
   estimate daily water, calorie and nutrient goals. The estimate is worked out on your iPhone. Your activity level,
   weight goal and whether to use resting energy are saved with your settings (see
@@ -105,7 +109,9 @@ instead, the app reads only that photo, on the device, and doesn't keep it.
 
 If you talk to the assistant, Apple Intelligence's on-device model reads what you write on your iPhone and
 chooses what to prepare or look up. To answer, Logalyst reads the same Health data it already shows you (today's
-intake, a metric's daily totals or its readings) and your saved foods. None of this is sent anywhere: the
+intake, a metric's daily totals or its readings) and your saved foods. If you ask about activity, heart or sleep
+data that Logalyst doesn't log, it reads that from Apple Health too, once you allow it (see
+[Health data](#health-data)). None of this is sent anywhere: the
 conversation, and the health data read for it, stay on your iPhone. The conversation isn't saved; it's gone when
 you close it or start a new one. Nothing is logged until you tap Log on an entry the assistant prepared.
 

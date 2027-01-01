@@ -2,6 +2,28 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (37) — TestFlight
+
+All 327 unit and HealthKit tests, both assistant UI tests and the checks against the on-device model passed on
+iOS 27.0, and the steps question was asked by hand in that simulator after adding steps in Health. Sleep and
+heart rate were only checked for their arithmetic (the simulator has no such data), and iOS 26 and a physical
+iPhone still need checking.
+
+Ask Logalyst can now answer from Apple Health data that Logalyst doesn't log: steps, walking and running
+distance, active energy, exercise minutes, flights climbed, heart rate, resting heart rate, heart rate
+variability, blood oxygen, respiratory rate and sleep. The first such question brings up Health's permission
+sheet for those types, read-only. Questions can also reach back up to a year ("this year", "the last 3 months"),
+listed by month. When nothing comes back, or it's asked about something it can't read, the reply is the app's
+own and says so, instead of the model's guess. The privacy policy and the Health permission text list the new
+types.
+
+### What to Test
+
+- Log → ✦. Ask "How are my steps this year?". Allow the Health types it asks for, and compare the card with the
+  Health app.
+- Ask "How did I sleep this week?" and "What's my heart rate been this month?".
+- Ask about something it can't read, like VO2 max. It should say so plainly.
+
 ## 1.2 (36) — TestFlight
 
 Archived and uploaded to App Store Connect on January 1, 2027 from commit `e3b0f37` using Xcode 27.3, with an
