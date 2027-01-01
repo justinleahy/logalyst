@@ -2,6 +2,29 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (38) — TestFlight
+
+Ask Logalyst now offers 28 tools. On an iPhone with Apple Intelligence ready, open Log → ✦ to try them.
+
+- Choose **Examples** in Ask Logalyst to start with an editable request. Log earlier measurements,
+  include symptom duration or glucose meal timing, and log measured portions or several saved foods together.
+- Find, correct or undo a log, repeat a meal, or save a new food or recipe. Review every change on a card.
+- Check goal progress, compare periods and metrics, see nutrient sources and symptom patterns, or get a
+  weekly report. Manage targets, reminders and quick-log presets, and ask about supplies.
+- **Privacy update.** Ask Logalyst can search the web. Review the search box and tap **Search** to send its
+  contents to DuckDuckGo. The app doesn't attach your other messages or Health records. See
+  [Optional web search](PRIVACY.md#optional-web-search) for the request details.
+
+### What to Test
+
+- Ask “I drank 12 oz of water at 9 AM yesterday”. Check the time and amount, confirm, then ask “Change
+  yesterday’s last water entry to 16 oz”. Check History before and after confirming the correction.
+- Try “Save a food named Cocoa with 130 calories and 8 g protein per 250 mL”. After saving, ask “How many
+  calories are in 125 mL of Cocoa?” The answer should be 65 kcal.
+- Ask for a weekly report, compare two periods, and check the recorded days against Health.
+- Tap **Search the web**, enter a public query and dismiss the card. Try again, edit the terms and tap
+  **Search**. Check that you can open a source or edit the search.
+
 ## 1.2 (37) — TestFlight
 
 Archived and uploaded to App Store Connect on January 1, 2027 from commit `023c972` using Xcode 27.3 and an

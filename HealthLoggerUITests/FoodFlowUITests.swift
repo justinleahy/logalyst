@@ -361,7 +361,10 @@ final class FoodFlowUITests: XCTestCase {
         app.buttons["Look Up Nutrition"].tap()
         XCTAssertTrue(app.navigationBars["Chipotle Meal"].waitForExistence(timeout: 10))
 
-        portion("Lime Wedge").swipeLeft()
+        // The background Nutrition list can contain the same names. Only the meal editor has serving fields.
+        let lime = app.cells.containing(.textField, identifier: "Servings of Lime Wedge").firstMatch
+        scrollUntilHittable(lime)
+        lime.swipeLeft()
         app.buttons["Replace"].tap()
         XCTAssertTrue(app.navigationBars["Replace Lime Wedge"].waitForExistence(timeout: 3))
         // The foods the meal's lookup found are offered first, filtered as you type; Sofritas needs a search.
@@ -382,8 +385,8 @@ final class FoodFlowUITests: XCTestCase {
         attachScreenshot("Published food search")
         sofritas.tap()
         XCTAssertTrue(app.navigationBars["Chipotle Meal"].waitForExistence(timeout: 3))
-        XCTAssertTrue(portion("Sofritas").exists)
-        XCTAssertFalse(portion("Lime Wedge").exists)
+        XCTAssertTrue(app.textFields["Servings of Sofritas"].waitForExistence(timeout: 3))
+        XCTAssertFalse(lime.exists)
     }
 
     /// Live: the real lookup, reading chipotle.com (needs the internet), with only the photo stubbed. Skipped unless
@@ -438,8 +441,9 @@ final class FoodFlowUITests: XCTestCase {
     private func enterBrand(_ brand: String, details: String) {
         let field = app.textFields["Restaurant or Brand"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
-        field.tap()
-        app.typeText(brand)
+        // On compact screens the center of this row is still the label.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        field.typeText(brand)
         if !details.isEmpty {
             let detailsField = app.descendants(matching: .any).matching(identifier: "Meal Details").firstMatch
             XCTAssertTrue(detailsField.waitForExistence(timeout: 3))
