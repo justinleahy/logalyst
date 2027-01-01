@@ -1,6 +1,6 @@
 # Logalyst Privacy Policy
 
-_Effective September 23, 2026_
+_Effective January 1, 2027_
 
 Logalyst is an iPhone and Apple Watch app for logging health data into Apple Health. It was built to keep
 your data on your devices. This policy explains what the app accesses, where that data goes, and how to remove it.
