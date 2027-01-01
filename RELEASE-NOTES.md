@@ -2,9 +2,10 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
-## 1.2 (33) — For TestFlight
+## 1.2 (33) — TestFlight
 
-Everything in 1.2 (32), and Apple Watch now shows and logs in the units the iPhone uses, in its app, complications and
+Archived and uploaded to App Store Connect on January 1, 2027 (`build/testflight-1.2-33/Logalyst.xcarchive`) from
+commit `82e109f`. Everything in 1.2 (32), and Apple Watch now shows and logs in the units the iPhone uses, in its app, complications and
 controls. Before, it used its own Health preferences or region. Also adds tests for Supplies. All 278 unit and HealthKit
 tests passed on the iOS 26.5 simulator; the UI suite wasn't run. In a paired iPhone and Watch simulator, changing
 Water between fl oz and mL updated the open Watch entry screen. Complications weren't checked on a watch face. The
