@@ -232,6 +232,12 @@ On iPhone, open **Log → Body Measurements → Tape Measurements**. Choose a bo
 hint. The sequence is neck, shoulders, chest, waist, abdomen, hips, then left and right upper arms, thighs and
 calves. Each side has its own history. You can search Log for a body part to start there.
 
+Tap **View diagram** to see the tape on a full-body figure. Tap a label or the figure to move the tape.
+Left and right refer to your own body. At larger text sizes, use the body part menu above the figure.
+With an empty form, tap **Measure** for the selected part to switch to it. If you already typed or held a
+reading, are editing an entry, or opened a specific Health metric, you can explore the diagram without
+changing the entry.
+
 1. Type a measurement, or wake a RENPHO RF-BMF01. Set the tape to **centimeters** and **circumference mode**.
    Tap **M** to change units or hold it to switch modes. Close any other app connected to the tape.
    Tap **Connect Bluetooth Tape**, allow Bluetooth access and select **ES-Tape**.

@@ -2,6 +2,18 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (35) — TestFlight
+
+Each of the 12 tape measurements now has a close-up of where to wrap the tape. Tap **View diagram** to see the
+full figure, compare nearby positions or choose a side. The guide is also available on the individual Waist and
+Hip Circumference forms where supported.
+
+### What to Test
+
+- Open Log → Body Measurements → Tape Measurements → View diagram. Compare Waist and Abdomen on the figure.
+- Tap your left upper arm on the front-facing figure, then tap Measure Left Upper Arm. Check the form and history.
+- Type or hold a reading. Browse a different part in the guide, then close it and check the original part and value.
+
 ## 1.2 (34) — TestFlight
 
 Archived and uploaded to App Store Connect on January 1, 2027 from commit `a63401c` using Xcode 27.3.

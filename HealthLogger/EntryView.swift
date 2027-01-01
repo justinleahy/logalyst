@@ -1,6 +1,26 @@
 import SwiftUI
 import HealthKit
 
+extension View {
+    /// A keyboard toolbar in a pushed form gets an invalid frame on iOS 27.
+    /// Keep Done above the number pad and within the current entry pane.
+    func entryKeyboardDone(when focused: Bool, dismiss: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if focused {
+                Button(action: dismiss) {
+                    Text("Done")
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .background(.bar)
+            }
+        }
+    }
+}
+
 struct EntryView: View {
     let metric: Metric
     /// An entry to change. Health can't edit a sample, so saving logs the new values and then deletes this one
@@ -70,12 +90,7 @@ struct EntryView: View {
                 Button("Save", action: save).disabled(!isValid || isSaving)
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focusedField = nil }
-            }
-        }
+        .entryKeyboardDone(when: focusedField != nil) { focusedField = nil }
         .sensoryFeedback(.success, trigger: saved)
         .alert("Couldn't Save", isPresented: .constant(error != nil)) {
             Button("OK") { error = nil }
@@ -92,6 +107,7 @@ struct EntryView: View {
     private func quantitySection(options: [UnitOption], isGlucose: Bool) -> some View {
         if let option {
             Section {
+                if let tapePart { MeasurementDiagramRow(part: tapePart) }
                 if !tape.isMeasuring {
                     HStack {
                         TextField(option.format(option.defaultValue), value: $value,
@@ -114,10 +130,7 @@ struct EntryView: View {
                     }
                 }
             } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let tapePart { Text(tapePart.placement) }
-                    Text("Valid range: \(option.format(option.range.lowerBound)) – \(option.format(option.range.upperBound))")
-                }
+                Text("Valid range: \(option.format(option.range.lowerBound)) – \(option.format(option.range.upperBound))")
             }
             if supportsTape {
                 TapeSection(tape: tape, unit: option)

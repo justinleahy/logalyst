@@ -46,7 +46,7 @@ struct TapeMeasurementsView: View {
                         .contentShape(Rectangle())
                     }
                 }
-                Text(part.placement).font(.subheadline).foregroundStyle(.secondary)
+                MeasurementDiagramRow(part: part, onSelect: guideSelection)
                 Picker("Unit", selection: Binding(get: { unit }, set: { chosenUnit = $0 })) {
                     ForEach(Metric.waist.unitOptions, id: \.self) { Text($0.label).tag($0) }
                 }
@@ -99,11 +99,8 @@ struct TapeMeasurementsView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save", action: save).disabled(!isValid || isSaving)
             }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focused = false }
-            }
         }
+        .entryKeyboardDone(when: focused) { focused = false }
         .onChange(of: part) {
             manualCentimeters = nil
             savedCentimeters = nil
@@ -121,6 +118,19 @@ struct TapeMeasurementsView: View {
     }
 
     private var unit: UnitOption { chosenUnit ?? health.lengthUnit(for: part) }
+
+    private var canSelectFromGuide: Bool {
+        editing == nil && manualCentimeters == nil && tape.reading.held == nil
+    }
+
+    private var guideSelection: ((BodyPart) -> Void)? {
+        guard canSelectFromGuide else { return nil }
+        return { selection in
+            // A physical button press can hold a reading while the guide is open.
+            guard canSelectFromGuide else { return }
+            part = selection
+        }
+    }
 
     /// Keep older hip entries local when editing after an upgrade that adds Health support.
     private var healthMetric: Metric? { editing == nil ? part.metric : nil }
