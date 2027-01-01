@@ -16,6 +16,8 @@ struct HealthLoggerApp: App {
     @State private var tipJar = TipJar()
     private let container: ModelContainer
     private let cloudSettings: CloudSettings
+    /// Tells Siri about food names as foods and recipes change.
+    private let foodShortcutNames = FoodShortcutNames()
     private let refillReminders: RefillReminders
     @Environment(\.scenePhase) private var scenePhase
 
@@ -32,7 +34,7 @@ struct HealthLoggerApp: App {
         #if DEBUG
         Self.initializeCloudKitSchemaIfAsked()
         #endif
-        container = Self.makeContainer()
+        container = Self.sharedContainer
         cloudSettings = CloudSettings(container: container) {
             health.reloadSettings()
             goals.reload()
@@ -60,6 +62,7 @@ struct HealthLoggerApp: App {
                 reminders.reschedule()
                 refillReminders.reschedule()
                 cloudSettings.sync()
+                Task { await health.finishPendingEdits() }
             }
         }
     }
@@ -71,6 +74,9 @@ struct HealthLoggerApp: App {
     private static let models: [any PersistentModel.Type] = [
         Food.self, Recipe.self, SyncedSetting.self, Supply.self, SupplyEntry.self,
     ]
+
+    /// The app's one container, which its screens and its Siri and Shortcuts actions share. Made on first use.
+    static let sharedContainer = makeContainer()
 
     private static func makeContainer() -> ModelContainer {
         let schema = Schema(models)

@@ -188,6 +188,66 @@ enum TimedEvent {
     }
 }
 
+// MARK: - Food nutrient bounds
+
+/// Limits on food nutrition: the ranges one value can be typed in, and much higher ceilings that only catch garbage
+/// in what's imported. Nonisolated so the table parser can use it off the main actor.
+nonisolated enum NutrientBounds {
+    // The ranges a food nutrient can be entered in by hand, one typed value at a time. They don't limit imported
+    // nutrition or a food's total for the servings eaten.
+    static let calories = 1.0...5000
+    static let grams = 0.1...1000.0
+    static let milligrams = 1.0...10_000
+    static let caffeine = 1.0...1000
+
+    // Garbage ceilings for one serving read from a website or Open Food Facts: ten times the manual-entry maximum.
+    // Not plausibility limits: they're far above any real food (salt is about 39,000 mg of sodium per 100 g), so
+    // only a misread column, a unit mix-up or a hostile page goes over. Never applied to totals, so many servings
+    // of a big food, or a large recipe, are saved as they are.
+    static let caloriesCeilingPerServing = 50_000.0
+    static let gramsCeilingPerServing = 10_000.0
+    static let milligramsCeilingPerServing = 100_000.0
+    static let caffeineCeilingPerServing = 10_000.0
+
+    /// The largest serving read from a source: 10 kg, or 10 L.
+    static let maxServingGrams = 10_000.0
+    static let maxServingMilliliters = 10_000.0
+
+    /// The garbage ceiling for one imported serving of a food nutrient, in its first unit option, or nil for a
+    /// metric that isn't a food nutrient.
+    static func ceilingPerServing(of metricID: String) -> Double? {
+        switch metricID {
+        case "dietaryEnergyConsumed": caloriesCeilingPerServing
+        case "dietaryCaffeine": caffeineCeilingPerServing
+        case "dietaryCholesterol", "dietarySodium": milligramsCeilingPerServing
+        case "dietaryProtein", "dietaryCarbohydrates", "dietaryFatTotal", "dietaryFatSaturated", "dietarySugar",
+             "dietaryFiber": gramsCeilingPerServing
+        default: nil
+        }
+    }
+
+    /// Whether one imported serving's amount of a food nutrient is finite, not negative and no more than its
+    /// garbage ceiling. A stated zero is.
+    static func isWithinCeiling(perServing amount: Double, of metricID: String) -> Bool {
+        guard let ceiling = ceilingPerServing(of: metricID) else { return false }
+        return amount.isFinite && amount >= 0 && amount <= ceiling
+    }
+
+    /// The per-serving nutrients within their garbage ceilings. The rest are left out, so they read as unknown
+    /// rather than clamped.
+    static func withinCeilings(perServing nutrients: [String: Double]) -> [String: Double] {
+        nutrients.filter { isWithinCeiling(perServing: $0.value, of: $0.key) }
+    }
+
+    static func isPlausibleServing(grams: Double) -> Bool {
+        grams.isFinite && grams > 0 && grams <= maxServingGrams
+    }
+
+    static func isPlausibleServing(milliliters: Double) -> Bool {
+        milliliters.isFinite && milliliters > 0 && milliliters <= maxServingMilliliters
+    }
+}
+
 // MARK: - Sexual activity
 
 enum Protection: CaseIterable, Identifiable {
@@ -369,7 +429,7 @@ extension Metric {
         Metric(id: "dietaryCaffeine", name: "Caffeine", category: .intake, systemImage: "cup.and.saucer",
                kind: .quantity(.dietaryCaffeine, [
                    UnitOption(unit: .gramUnit(with: .milli), label: "mg", system: .both,
-                              range: 1...1000, step: 5, defaultValue: 95, presets: [64, 95]),
+                              range: NutrientBounds.caffeine, step: 5, defaultValue: 95, presets: [64, 95]),
                ]), dailyGoal: .limit(400), keywords: ["Coffee", "Tea", "Energy Drink"]),
         Metric(id: "alcoholicBeverages", name: "Alcoholic Drinks", category: .intake, systemImage: "wineglass",
                kind: .quantity(.numberOfAlcoholicBeverages, [
@@ -379,7 +439,7 @@ extension Metric {
         Metric(id: "dietaryEnergyConsumed", name: "Calories", category: .intake, systemImage: "flame",
                kind: .quantity(.dietaryEnergyConsumed, [
                    UnitOption(unit: .kilocalorie(), label: "kcal", system: .both,
-                              range: 1...5000, step: 10, defaultValue: 500),
+                              range: NutrientBounds.calories, step: 10, defaultValue: 500),
                ]), onWatch: false, dailyGoal: .target(2000), keywords: ["Energy", "kcal"]),
         grams(.dietaryProtein, id: "dietaryProtein", name: "Protein", image: "fish", defaultValue: 25,
               goal: .target(50)),
@@ -403,7 +463,7 @@ extension Metric {
         Metric(id: key, name: name, category: .intake, systemImage: image,
                kind: .quantity(id, [
                    UnitOption(unit: .gram(), label: "g", system: .both,
-                              range: 0.1...1000, step: 1, defaultValue: defaultValue, fractionDigits: 1),
+                              range: NutrientBounds.grams, step: 1, defaultValue: defaultValue, fractionDigits: 1),
                ]), onWatch: false, dailyGoal: goal, keywords: keywords)
     }
 
@@ -413,7 +473,7 @@ extension Metric {
         Metric(id: key, name: name, category: .intake, systemImage: image,
                kind: .quantity(id, [
                    UnitOption(unit: .gramUnit(with: .milli), label: "mg", system: .both,
-                              range: 1...10000, step: 10, defaultValue: defaultValue),
+                              range: NutrientBounds.milligrams, step: 10, defaultValue: defaultValue),
                ]), onWatch: false, dailyGoal: goal, keywords: keywords)
     }
 

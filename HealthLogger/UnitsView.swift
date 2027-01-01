@@ -27,7 +27,8 @@ struct UnitsView: View {
             } footer: {
                 Text("Auto follows your unit preferences in the Health app, or your region if none are set. "
                      + "Tape measurements stored on this iPhone use the Waist Circumference unit. "
-                     + "Changing a unit here only affects how values are shown and entered on this iPhone.")
+                     + "Changing a unit here only affects how values are shown and entered on this iPhone "
+                     + "and its Apple Watch.")
             }
         }
         .navigationTitle("Units")

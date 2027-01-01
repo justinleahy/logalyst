@@ -1,12 +1,18 @@
 import SwiftUI
 
 struct LogView: View {
-    @Binding var path: [Metric]
+    enum Selection: Hashable {
+        case metric(Metric)
+        case tape(BodyPart)
+    }
+
+    @Binding var selection: Selection?
     @Environment(HealthStore.self) private var health
     @State private var search = ""
 
     var body: some View {
-        NavigationStack(path: $path) {
+        // The list beside the entry form on a wide screen, like iPhone Duo's inner display; a stack everywhere else.
+        SidebarDetailView(selection: $selection) {
             List {
                 if search.isEmpty {
                     Section {
@@ -38,8 +44,16 @@ struct LogView: View {
             }
             .searchable(text: $search, prompt: "Search Metrics")
             .navigationTitle("Log Health Data")
-            // A widget link can swap the open metric; the id gives the new one fresh state.
-            .navigationDestination(for: Metric.self) { EntryView(metric: $0).id($0) }
+        } detail: { item in
+            switch item {
+            case .metric(let metric):
+                EntryView(metric: metric, onSaved: { selection = nil }).id(metric)
+            case .tape(let part):
+                TapeMeasurementsView(part: part).id(part)
+            }
+        } placeholder: {
+            ContentUnavailableView("No Metric Selected", systemImage: "plus.circle",
+                                   description: Text("Choose a metric to log."))
         }
     }
 
@@ -48,9 +62,7 @@ struct LogView: View {
     }
 
     private func tapeLink(part: BodyPart) -> some View {
-        NavigationLink {
-            TapeMeasurementsView(part: part)
-        } label: {
+        SidebarLink(value: .tape(part), selection: $selection) {
             Label {
                 VStack(alignment: .leading) {
                     Text("Tape Measurements")
@@ -65,7 +77,7 @@ struct LogView: View {
     }
 
     private func row(for metric: Metric) -> some View {
-        NavigationLink(value: metric) {
+        SidebarLink(value: .metric(metric), selection: $selection) {
             Label(metric.name, systemImage: metric.systemImage)
         }
         .favoriteActions(for: metric)

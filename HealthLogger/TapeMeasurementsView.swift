@@ -17,9 +17,11 @@ struct TapeMeasurementsView: View {
     @State private var error: String?
     @FocusState private var focused: Bool
     private let editing: BodyMeasurement?
+    private let onSaved: (() -> Void)?
 
-    init(part: BodyPart, editing: BodyMeasurement? = nil, unit: UnitOption? = nil) {
+    init(part: BodyPart, editing: BodyMeasurement? = nil, unit: UnitOption? = nil, onSaved: (() -> Void)? = nil) {
         self.editing = editing
+        self.onSaved = onSaved
         _part = State(initialValue: part)
         _chosenUnit = State(initialValue: unit)
         _manualCentimeters = State(initialValue: editing?.centimeters)
@@ -77,7 +79,8 @@ struct TapeMeasurementsView: View {
             TapeSection(tape: tape, unit: unit)
 
             Section {
-                DatePicker("Date & Time", selection: Binding(get: { date ?? .now }, set: { date = $0 }), in: ...Date.now)
+                FittedDatePicker(title: "Date & Time", selection: Binding(get: { date ?? .now }, set: { date = $0 }),
+                                 range: .distantPast ... .now)
             } footer: {
                 Text(healthMetric != nil ? "Saves to Apple Health." : "Saves only on this iPhone.")
             }
@@ -166,7 +169,7 @@ struct TapeMeasurementsView: View {
                     try measurements.save(entry)
                 }
                 if editing != nil {
-                    dismiss()
+                    if let onSaved { onSaved() } else { dismiss() }
                 } else {
                     tape.clear()
                     manualCentimeters = nil
@@ -252,8 +255,7 @@ private struct TapeHistory: View {
             }
             guard let metric = part.metric else { return }
             do {
-                healthEntries = try await health.recentEntries(of: [metric], includingFoods: false,
-                                                                limit: HKObjectQueryNoLimit)
+                healthEntries = try await health.recentEntries(of: [metric], includingFoods: false, limit: nil)
             } catch {
                 if !Task.isCancelled { self.error = error.healthMessage }
             }

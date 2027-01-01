@@ -20,12 +20,16 @@ enum HistoryItem: Identifiable, Hashable {
         }
     }
 
-    @ViewBuilder func editor(in unit: UnitOption? = nil) -> some View {
+    @ViewBuilder func editor(in unit: UnitOption? = nil, onSaved: (() -> Void)? = nil) -> some View {
         switch self {
         case .health(let entry):
-            if let metric = entry.metric { EntryView(metric: metric, editing: entry, initialUnit: unit) }
+            if let metric = entry.metric {
+                EntryView(metric: metric, editing: entry, initialUnit: unit, onSaved: onSaved)
+            } else if entry.food != nil {
+                LogFoodView(editing: entry, onSaved: onSaved)
+            }
         case .local(let entry):
-            TapeMeasurementsView(part: entry.part, editing: entry, unit: unit)
+            TapeMeasurementsView(part: entry.part, editing: entry, unit: unit, onSaved: onSaved)
         }
     }
 
@@ -40,21 +44,25 @@ enum HistoryItem: Identifiable, Hashable {
 struct HistoryView: View {
     @Environment(HealthStore.self) private var health
     @Environment(BodyMeasurementStore.self) private var measurements
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var entries: [LoggedEntry] = []
     @State private var loaded = false
     @State private var error: String?
+    @State private var selection: HistoryItem?
 
     var body: some View {
-        NavigationStack {
+        // The list beside the entry on a wide screen, like iPhone Duo's inner display; a stack everywhere else.
+        SidebarDetailView(selection: $selection) {
             List {
+                UnfinishedEditsSection { self.error = $0 }
                 ForEach(groupedByDay, id: \.day) { group in
                     Section(group.day.formatted(date: .complete, time: .omitted)) {
                         ForEach(group.entries) { entry in
-                            // Foods aren't editable here; they're logged by the serving from My Foods.
-                            if case .health(let food) = entry, food.metric == nil {
-                                row(for: entry).logAgainActions(food, in: health) { self.error = $0 }
+                            let link = SidebarLink(value: entry, selection: $selection) { row(for: entry) }
+                            if case .health(let logged) = entry {
+                                link.logAgainActions(logged, in: health) { self.error = $0 }
                             } else {
-                                NavigationLink(value: entry) { row(for: entry) }
+                                link
                             }
                         }
                         .onDelete { offsets in delete(offsets.map { group.entries[$0] }) }
@@ -68,8 +76,6 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("History")
-            // Tied to the value rather than the row, so the list reloading after the edit saves doesn't pop it early.
-            .navigationDestination(for: HistoryItem.self) { $0.editor() }
             .toolbar { EditButton() }
             .refreshable { await reload() }
             .task(id: health.changeCount) { await reload() }
@@ -82,6 +88,13 @@ struct HistoryView: View {
             } message: {
                 Text(error ?? "")
             }
+        } detail: { entry in
+            // Tied to the selection rather than the row, so the list reloading after the edit saves doesn't
+            // close it early.
+            entry.editor(onSaved: { selection = nil }).id(entry)
+        } placeholder: {
+            ContentUnavailableView("No Entry Selected", systemImage: "clock",
+                                   description: Text("Choose an entry to change it."))
         }
     }
 
@@ -98,16 +111,23 @@ struct HistoryView: View {
             image = "ruler"
             value = unit.format(unit.displayLength(centimeters: entry.centimeters))
         }
-        return HStack {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout())
+        return layout {
             Label(title, systemImage: image)
-            Spacer()
-            VStack(alignment: .trailing) {
-                Text(value).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing) {
+                Text(value)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(item.date, style: .time)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var groupedByDay: [(day: Date, entries: [HistoryItem])] {
@@ -133,7 +153,10 @@ struct HistoryView: View {
     private func delete(_ toDelete: [HistoryItem]) {
         Task {
             do {
-                for entry in toDelete { try await entry.delete(health: health, measurements: measurements) }
+                for entry in toDelete {
+                    try await entry.delete(health: health, measurements: measurements)
+                    if selection == entry { selection = nil }
+                }
             } catch {
                 self.error = error.healthMessage
             }
