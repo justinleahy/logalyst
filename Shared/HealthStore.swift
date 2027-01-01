@@ -641,10 +641,10 @@ final class HealthStore {
 
     /// A metric's samples from any source since `start`, newest first, for the assistant's answers about readings
     /// such as weight, which a scale's app may have saved.
-    func samples(of metric: Metric, since start: Date, limit: Int) async throws -> [HKSample] {
+    func samples(of metric: Metric, since start: Date, before end: Date? = nil, limit: Int?) async throws -> [HKSample] {
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.sample(type: metric.historyType,
-                                 predicate: HKQuery.predicateForSamples(withStart: start, end: nil))],
+                                 predicate: HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate))],
             sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
             limit: limit)
         return try await descriptor.result(for: store)
@@ -723,12 +723,12 @@ final class HealthStore {
     }
 
     /// Per-day sums of a quantity metric from every source in Health (not just this app),
-    /// oldest first and ending today. Days with nothing logged have a nil sum.
-    func dailyTotals(for metric: Metric, days: Int) async throws -> [DailyTotal] {
+    /// oldest first. The end is exclusive and defaults to tomorrow at midnight. Days without logs have a nil sum.
+    func dailyTotals(for metric: Metric, days: Int, endingBefore end: Date? = nil) async throws -> [DailyTotal] {
         guard case .quantity(let id, _) = metric.kind else { return [] }
-        let totals = try await dailyTotals(of: id, days: days)
+        let totals = try await dailyTotals(of: id, days: days, endingBefore: end)
         guard Self.foodNutrientIDs.contains(metric.id) else { return totals }
-        let coverage = try await dailyFoodCoverage(days: days)
+        let coverage = try await dailyFoodCoverage(days: days, endingBefore: end)
         return totals.map { day in
             var day = day
             day.missingIngredientCount = coverage[day.day]?[metric.id]?.missing ?? 0
@@ -737,12 +737,12 @@ final class HealthStore {
     }
 
     /// Reads food coverage once for all nutrients; numerical totals still come from every source in Health.
-    func dailyNutritionTotals(for metrics: [Metric], days: Int) async throws -> [Metric: [DailyTotal]] {
-        let coverage = try await dailyFoodCoverage(days: days)
+    func dailyNutritionTotals(for metrics: [Metric], days: Int, endingBefore end: Date? = nil) async throws -> [Metric: [DailyTotal]] {
+        let coverage = try await dailyFoodCoverage(days: days, endingBefore: end)
         var result: [Metric: [DailyTotal]] = [:]
         for metric in metrics {
             guard case .quantity(let id, _) = metric.kind else { continue }
-            result[metric] = try await dailyTotals(of: id, days: days).map { day in
+            result[metric] = try await dailyTotals(of: id, days: days, endingBefore: end).map { day in
                 var day = day
                 day.missingIngredientCount = coverage[day.day]?[metric.id]?.missing ?? 0
                 return day
@@ -762,9 +762,9 @@ final class HealthStore {
         return try? JSONDecoder().decode([String: NutrientCoverage].self, from: data)
     }
 
-    private func dailyFoodCoverage(days: Int) async throws -> [Date: [String: NutrientCoverage]] {
+    private func dailyFoodCoverage(days: Int, endingBefore boundary: Date?) async throws -> [Date: [String: NutrientCoverage]] {
         let calendar = Calendar.current
-        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now))!
+        let end = boundary ?? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now))!
         let start = calendar.date(byAdding: .day, value: -days, to: end)!
         let entries = try await recentEntries(of: [], since: start, before: end, limit: nil)
         var result: [Date: [String: NutrientCoverage]] = [:]
@@ -782,9 +782,9 @@ final class HealthStore {
         return result
     }
 
-    private func dailyTotals(of id: HKQuantityTypeIdentifier, days: Int) async throws -> [DailyTotal] {
+    private func dailyTotals(of id: HKQuantityTypeIdentifier, days: Int, endingBefore boundary: Date? = nil) async throws -> [DailyTotal] {
         let calendar = Calendar.current
-        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now))!
+        let end = boundary ?? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now))!
         let start = calendar.date(byAdding: .day, value: -days, to: end)!
         let descriptor = HKStatisticsCollectionQueryDescriptor(
             predicate: .quantitySample(type: HKQuantityType(id),
@@ -799,16 +799,16 @@ final class HealthStore {
         return totals
     }
 
-    /// A quantity from every source in Health, in buckets of `interval` from `start`: sums for cumulative types,
-    /// otherwise the average, lowest and highest. Buckets with nothing recorded are left out.
+    /// Health quantities in buckets aligned to `anchor` (defaulting to `start`). Returns sums for cumulative
+    /// types, otherwise the average, lowest and highest. Buckets with nothing recorded are left out.
     func statistics(of id: HKQuantityTypeIdentifier, from start: Date, to end: Date,
-                    every interval: DateComponents) async throws -> [PeriodStatistics] {
+                    every interval: DateComponents, anchor: Date? = nil) async throws -> [PeriodStatistics] {
         let type = HKQuantityType(id)
         let isCumulative = type.aggregationStyle == .cumulative
         let descriptor = HKStatisticsCollectionQueryDescriptor(
             predicate: .quantitySample(type: type, predicate: HKQuery.predicateForSamples(withStart: start, end: end)),
             options: isCumulative ? .cumulativeSum : [.discreteAverage, .discreteMin, .discreteMax],
-            anchorDate: start, intervalComponents: interval)
+            anchorDate: anchor ?? start, intervalComponents: interval)
         let collection = try await descriptor.result(for: store)
         var result: [PeriodStatistics] = []
         collection.enumerateStatistics(from: start, to: end) { statistics, _ in

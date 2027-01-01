@@ -5,6 +5,7 @@ import SwiftUI
 struct AssistantView: View {
     @Environment(HealthStore.self) private var health
     @Environment(NutritionGoals.self) private var goals
+    @Environment(LogReminders.self) private var reminders
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var conversation: AssistantConversation?
@@ -37,15 +38,37 @@ struct AssistantView: View {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Chat", systemImage: "square.and.pencil") { conversation?.reset() }
-                        .disabled(conversation?.messages.isEmpty ?? true)
+                    Menu {
+                        ForEach(AssistantCommand.Group.allCases, id: \.self) { group in
+                            Menu(group.rawValue) {
+                                ForEach(group.examples, id: \.self) { example in
+                                    Button(example) {
+                                        draft = example
+                                        isTyping = true
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("Examples", systemImage: "lightbulb")
+                    }
+                    .accessibilityIdentifier("Examples")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New Chat", systemImage: "square.and.pencil") {
+                        draft = ""
+                        isTyping = false
+                        conversation?.reset()
+                    }
+                    .disabled((conversation?.messages.isEmpty ?? true) && draft.isEmpty)
                 }
             }
         }
+        .onDisappear { conversation?.reset() }
         .task {
             guard conversation == nil else { return }
             conversation = AssistantConversation(
-                actions: AssistantActions(health: health, goals: goals, context: modelContext))
+                actions: AssistantActions(health: health, goals: goals, context: modelContext, reminders: reminders))
         }
     }
 
@@ -61,8 +84,9 @@ struct AssistantView: View {
                         .multilineTextAlignment(.leading)
                 }
             }
-            Text("Answers come from Apple Intelligence on this iPhone and can be wrong. Nothing is saved until "
-                 + "you tap Log, and what you say isn't kept or sent anywhere. Logalyst doesn't give medical advice.")
+            Text("Tap the lightbulb for examples. Review each change before confirming. The conversation stays on "
+                 + "this iPhone. Only a web search you approve sends search terms to DuckDuckGo. Answers can be wrong. "
+                 + "Logalyst doesn’t give medical advice.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -77,7 +101,7 @@ struct AssistantView: View {
             water = "Log \(option.format(amount)) of water"
         }
         return [water, "How am I doing today?", "How much water did I drink this week?",
-                "Log blood pressure 120 over 80"]
+                "Give me a weekly report", "Search the web"]
     }
 
     private var composer: some View {
@@ -111,10 +135,12 @@ struct AssistantView: View {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         conversation.send(text)
         draft = ""
+        isTyping = false
     }
 }
 
 private struct MessageView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let message: AssistantConversation.Message
     /// Whether the reply is still being written.
     let isWriting: Bool
@@ -130,11 +156,11 @@ private struct MessageView: View {
                 .foregroundStyle(.white)
                 .background(.tint, in: .rect(cornerRadius: 18))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 40)
+                .padding(.leading, textSize.isAccessibilitySize ? 0 : 40)
                 .accessibilityLabel("You: \(message.text)")
         case .assistant:
             VStack(alignment: .leading, spacing: 8) {
-                if !message.text.isEmpty {
+                if !message.text.isEmpty, message.search == nil {
                     Text(message.text)
                         .foregroundStyle(message.isError ? .secondary : .primary)
                         .textSelection(.enabled)
@@ -142,24 +168,25 @@ private struct MessageView: View {
                         .padding(.vertical, 8)
                         .background(.fill.tertiary, in: .rect(cornerRadius: 18))
                         .accessibilityLabel("Logalyst: \(message.text)")
-                } else if isWriting {
+                } else if isWriting, message.search == nil {
                     ProgressView()
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .accessibilityLabel("Logalyst is answering")
                 }
+                if let search = message.search { WebSearchCard(search: search) }
                 ForEach(message.reports.filter { !$0.isNotice }) { ReportCard(report: $0) }
                 ForEach(message.proposals) { proposal in
                     ProposalCard(proposal: proposal, confirm: { confirm(proposal) }, dismiss: { dismiss(proposal) })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 40)
+            .padding(.trailing, textSize.isAccessibilitySize ? 0 : 40)
         }
     }
 }
 
-/// An entry the assistant prepared, which is saved only when Log is tapped.
+/// Health entries, settings and food drafts all share the same confirmation state.
 private struct ProposalCard: View {
     let proposal: AssistantProposal
     let confirm: () -> Void
@@ -188,15 +215,17 @@ private struct ProposalCard: View {
     @ViewBuilder private var status: some View {
         switch proposal.state {
         case .pending:
-            buttons(title: "Log")
+            buttons(title: proposal.button)
         case .saving:
-            ProgressView().accessibilityLabel("Logging")
+            ProgressView().accessibilityLabel("Saving")
         case .saved:
-            Label(proposal.savedNote.map { "Logged · \($0)" } ?? "Logged", systemImage: "checkmark.circle.fill")
+            Label(proposal.savedNote.map { "\(proposal.success) · \($0)" } ?? proposal.success, systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
                 .font(.subheadline)
         case .dismissed:
-            Text("Not logged").font(.subheadline).foregroundStyle(.secondary)
+            Text(proposal.button == "Log" ? "Not logged" : "Dismissed").font(.subheadline).foregroundStyle(.secondary)
+        case .unfinished(let message):
+            Text(message).font(.subheadline).foregroundStyle(.red)
         case .failed(let message):
             Text(message).font(.subheadline).foregroundStyle(.red)
             buttons(title: "Try Again")
@@ -204,13 +233,19 @@ private struct ProposalCard: View {
     }
 
     private func buttons(title: String) -> some View {
-        HStack {
-            Button(title, action: confirm)
-                .buttonStyle(.borderedProminent)
-                .accessibilityLabel("\(title) \(proposal.title), \(proposal.detail)")
-            Button("Dismiss", action: dismiss)
-                .buttonStyle(.bordered)
+        ViewThatFits(in: .horizontal) {
+            HStack { actions(title: title) }.fixedSize()
+            VStack(alignment: .leading) { actions(title: title) }
         }
+    }
+
+    @ViewBuilder private func actions(title: String) -> some View {
+        Button(title, role: proposal.isDestructive ? .destructive : nil, action: confirm)
+            .buttonStyle(.borderedProminent)
+            .tint(proposal.isDestructive ? .red : .accentColor)
+            .accessibilityLabel("\(title) \(proposal.title), \(proposal.detail)")
+        Button("Dismiss", action: dismiss)
+            .buttonStyle(.bordered)
     }
 }
 
@@ -237,5 +272,90 @@ private struct ReportCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: .rect(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }
+    }
+}
+
+/// Never make a network request on appear, on a keystroke, or in response to a tool invocation.
+private struct WebSearchCard: View {
+    @Bindable var search: AssistantWebSearch
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: "globe").font(.headline)
+            if let submitted = search.submitted { Text(submitted).font(.subheadline).bold() }
+            switch search.state {
+            case .review:
+                Text("DuckDuckGo will receive these words and your IP address. Remove personal details before searching. "
+                     + "Logalyst won’t attach your chat or Health records.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("Search terms", text: $search.query, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("Public Search Query")
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !search.canSubmit && !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Use a single line of up to 250 characters.").font(.footnote).foregroundStyle(.red)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack { controls }.fixedSize()
+                    VStack(alignment: .leading) { controls }
+                }
+            case .loading:
+                HStack {
+                    ProgressView("Searching DuckDuckGo")
+                    Spacer()
+                    Button("Cancel", action: search.cancel)
+                }
+            case .results(let results):
+                if results.isEmpty { Text("No web results found.") }
+                ForEach(results) { result in
+                    Divider()
+                    Link(destination: result.url) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: result.url.host() ?? "").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: result.title).font(.subheadline.weight(.semibold))
+                            if !result.snippet.isEmpty {
+                                Text(verbatim: result.snippet).font(.footnote).foregroundStyle(.primary)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                    }
+                    .accessibilityIdentifier("Public Search Result")
+                }
+                more
+            case .failed(let reason):
+                Text(reason).font(.subheadline)
+                more
+            case .dismissed:
+                Text("Search dismissed").foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }
+    }
+
+    private var title: String {
+        switch search.state {
+        case .review: "Review web search"
+        case .loading, .failed, .dismissed: "Web search"
+        case .results: "DuckDuckGo results"
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        Button("Search", action: search.submit)
+            .buttonStyle(.borderedProminent)
+            .disabled(!search.canSubmit)
+        Button("Dismiss", action: search.cancel).buttonStyle(.bordered)
+    }
+
+    @ViewBuilder private var more: some View {
+        if let query = search.submitted {
+            Divider()
+            Link("Open DuckDuckGo", destination: PublicSearch.url(query, browser: true))
+            Button("Edit search", action: search.review)
+        }
     }
 }

@@ -3,8 +3,7 @@ import FoundationModels
 import Observation
 
 /// The assistant users talk to: Apple Intelligence's on-device model, given the actions in `AssistantActions` as
-/// tools. What's said, and the health data it reads, stay on the iPhone, and a conversation is kept only while its
-/// screen is open.
+/// tools. Only a separately approved public search sends a query off the phone.
 enum Assistant {
     /// Whether this iPhone can run it: iOS 26 or later, with Apple Intelligence turned on and ready.
     static var isAvailable: Bool {
@@ -56,15 +55,13 @@ enum Assistant {
         You are not a doctor. Do not diagnose, say whether a reading is good or bad, or give medical advice. For \
         that, suggest a health professional.
 
-        If the user says hello or thanks, answer politely and ask what they would like to log. If a message has \
-        nothing to do with health logging, do not use a tool: tell the user you can only log entries and answer \
-        questions about what is recorded.
+        Use the available tools for reviewing meals, goals, reminders, presets, supplies and recorded patterns. \
+        Any change requires a review card and a tap by the user. Never claim a change was made. \
+        Public searches require the user's explicit request and separate approval. Never supply search terms \
+        from the conversation or Health. Do not infer causes or medical advice from patterns.
 
-        Reply in one or two short plain sentences, without markdown or lists.
-
-        Some things are done in the app's tabs instead: adding new foods and setting goals in Nutrition, tape \
-        measurements and toothbrushing in Log, editing or deleting entries in History, reminders and units in \
-        Options.
+        If the user says hello or thanks, answer politely. Otherwise stay within Logalyst's features. \
+        Reply in one or two short plain sentences without markdown or lists.
         """
     }
 
@@ -118,23 +115,34 @@ final class ModelResponder: AssistantResponder {
 
     init(actions: AssistantActions) {
         self.actions = actions
-        session = Self.makeSession(actions)
+        menu = AssistantCommand.candidates(for: "")
+        session = Self.makeSession(actions, menu: menu)
         session.prewarm()
     }
 
-    private static func makeSession(_ actions: AssistantActions) -> LanguageModelSession {
-        LanguageModelSession(
-            tools: [LogNumberTool(actions: actions), LogBloodPressureTool(actions: actions),
-                    LogSymptomTool(actions: actions), LogFoodTool(actions: actions),
-                    TodaySummaryTool(actions: actions), HistoryTool(actions: actions)],
-            instructions: Assistant.instructions())
+    private var menu: [AssistantCommand] = []
+
+    static func tools(_ actions: AssistantActions, menu: [AssistantCommand]) -> [any Tool] {
+        let basic: [any Tool] = [LogNumberTool(actions: actions), LogBloodPressureTool(actions: actions),
+                                 LogSymptomTool(actions: actions), LogFoodTool(actions: actions),
+                                 TodaySummaryTool(actions: actions), HistoryTool(actions: actions)]
+        return basic + menu.map { AssistantCommandTool(command: $0, actions: actions) }
+    }
+
+    private static func makeSession(_ actions: AssistantActions, menu: [AssistantCommand]) -> LanguageModelSession {
+        LanguageModelSession(tools: tools(actions, menu: menu), instructions: Assistant.instructions())
     }
 
     func reset() {
-        session = Self.makeSession(actions)
+        session = Self.makeSession(actions, menu: menu)
     }
 
     func respond(to text: String, update: (String) -> Void) async throws {
+        let candidates = AssistantCommand.candidates(for: text)
+        if candidates != menu {
+            menu = candidates
+            session = Self.makeSession(actions, menu: menu)
+        }
         do {
             // Greedy sampling keeps tool choices and amounts the same for the same words.
             let stream = session.streamResponse(to: text, options: GenerationOptions(samplingMode: .greedy))
@@ -201,7 +209,7 @@ nonisolated struct LogBloodPressureTool: Tool {
 nonisolated struct LogSymptomTool: Tool {
     let actions: AssistantActions
     let name = "logSymptom"
-    let description = "Prepares a symptom the user has, such as a headache or nausea, for the user to confirm."
+    let description = "Prepares a symptom such as a headache or nausea. The app reads severity and duration from the user's words."
 
     @Generable
     nonisolated struct Arguments {
@@ -220,7 +228,7 @@ nonisolated struct LogSymptomTool: Tool {
 nonisolated struct LogFoodTool: Tool {
     let actions: AssistantActions
     let name = "logFood"
-    let description = "Prepares one of the user's saved foods or recipes, by the serving, for the user to confirm."
+    let description = "Prepares one saved food or recipe. The app reads measured portions, meal and date from the user's words."
 
     @Generable
     nonisolated struct Arguments {
@@ -255,7 +263,7 @@ nonisolated struct TodaySummaryTool: Tool {
 nonisolated struct HistoryTool: Tool {
     let actions: AssistantActions
     let name = "history"
-    let description = "Reads one metric, symptom or kind of Apple Health data over the last days: daily totals for water, calories or steps, or the readings for weight, blood pressure, heart rate or sleep."
+    let description = "Reads totals or measurements for one metric over an exact date range or recent days. Includes steps, heart rate and sleep."
 
     @Generable
     nonisolated struct Arguments {
@@ -317,6 +325,7 @@ final class AssistantConversation {
         var proposals: [AssistantProposal] = []
         /// What was read from Health to write it.
         var reports: [AssistantReport] = []
+        var search: AssistantWebSearch?
         var isError = false
     }
 
@@ -325,38 +334,54 @@ final class AssistantConversation {
     private let actions: AssistantActions
     private let responder: (any AssistantResponder)?
     private var task: Task<Void, Never>?
+    private var generation = UUID()
 
     init(actions: AssistantActions) {
         self.actions = actions
         responder = Assistant.responder(actions: actions)
         actions.propose = { [weak self] proposal in
-            guard let self, let last = messages.indices.last, messages[last].role == .assistant else { return }
+            guard !Task.isCancelled, let self, let last = messages.indices.last, messages[last].role == .assistant else { return }
+            guard !messages[last].proposals.contains(where: {
+                $0.title == proposal.title && $0.detail == proposal.detail && $0.button == proposal.button
+            }) else { return }
             messages[last].proposals.append(proposal)
         }
         actions.show = { [weak self] report in
-            guard let self, let last = messages.indices.last, messages[last].role == .assistant else { return }
+            guard !Task.isCancelled, let self, let last = messages.indices.last, messages[last].role == .assistant else { return }
+            guard !messages[last].reports.contains(where: { $0.title == report.title && $0.summary == report.summary }) else { return }
             messages[last].reports.append(report)
+        }
+        actions.reviewSearch = { [weak self] search in
+            guard !Task.isCancelled, let self, let last = messages.indices.last, messages[last].role == .assistant else { return }
+            messages[last].search = search
         }
     }
 
     func send(_ text: String) {
         let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Assistant.maxMessageLength))
         guard !text.isEmpty, !isResponding else { return }
+        let previous = messages.last(where: { $0.role == .user })?.text
         messages.append(Message(role: .user, text: text))
-        // An amount may come in the message after the one that said what to log ("log my weight", then "182").
-        actions.userText = messages.filter { $0.role == .user }.suffix(2).map(\.text).joined(separator: "\n")
+        actions.currentMessage = text
+        actions.userText = AssistantLookup.context(for: text, previous: previous)
         messages.append(Message(role: .assistant, text: ""))
         isResponding = true
+        let token = generation
         task = Task {
+            guard token == generation else { return }
             await respond(to: text)
-            isResponding = false
+            if token == generation { isResponding = false }
         }
     }
 
     /// Starts over, forgetting what was said. Entries already logged stay logged.
     func reset() {
+        generation = UUID()
         task?.cancel()
         task = nil
+        for message in messages { message.search?.cancel() }
+        actions.userText = nil
+        actions.currentMessage = nil
         responder?.reset()
         messages = []
         isResponding = false
@@ -368,7 +393,13 @@ final class AssistantConversation {
             edit(id) { $0.text = "Apple Intelligence isn't available right now. Check that it's turned on in Settings." }
             return
         }
-        for attempt in 0..<2 {
+        let handled: Bool
+        if reviewPendingCorrection(text) {
+            handled = true
+        } else {
+            handled = await actions.route(text)
+        }
+        for attempt in 0..<2 where !handled {
             do {
                 // Once a card is up the app writes the words (below), so the model's aren't shown beside it.
                 try await responder.respond(to: text) { reply in
@@ -390,9 +421,16 @@ final class AssistantConversation {
         edit(id) { message in
             // Beside a card the words are the app's own. The model sometimes says an entry "has been logged" when
             // it has only been prepared, and misreads totals; it's trusted to choose what to do, not to report it.
-            if !message.proposals.isEmpty {
-                message.text = message.proposals.count == 1 ? "Here's what I prepared. Tap Log to save it."
-                    : "Here's what I prepared. Tap Log on each one to save it."
+            if message.search != nil {
+                message.text = "Review the search terms before sending them to DuckDuckGo."
+            } else if !message.proposals.isEmpty {
+                if message.proposals.allSatisfy({ $0.button == "Log" }) {
+                    message.text = message.proposals.count == 1 ? "Here's what I prepared. Tap Log to save it."
+                        : "Here's what I prepared. Tap Log on each one to save it."
+                } else {
+                    message.text = "Review each change below and tap its button to confirm."
+                }
+                for notice in message.reports where notice.isNotice { message.text += "\n" + notice.summary }
             } else if !message.reports.isEmpty {
                 // The model may read the same thing twice.
                 var summaries: [String] = []
@@ -400,6 +438,10 @@ final class AssistantConversation {
                     summaries.append(summary)
                 }
                 message.text = summaries.joined(separator: "\n\n")
+            }
+            if message.proposals.isEmpty, message.reports.isEmpty, message.search == nil,
+               message.text.lowercased().contains(#/\b(?:saved|logged|prepared|deleted|changed|confirmed|ready to confirm|tap log)\b/#) {
+                message.text = "I couldn't prepare a card. Please check the request and try again."
             }
             message.text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if message.text.isEmpty, message.proposals.isEmpty, message.reports.isEmpty {
@@ -409,6 +451,43 @@ final class AssistantConversation {
         }
     }
 
+    /// "Actually, that was 16 oz" can refer to an unsaved draft. In that case, don't look
+    /// for an unrelated earlier entry in Health. Only supersede a card after validating the correction.
+    private func reviewPendingCorrection(_ text: String) -> Bool {
+        let input = text.lowercased()
+        guard !AssistantLookup.isQuestion(text), !AssistantLookup.refusesChange(text),
+              let previous = messages.dropLast(2).last else { return false }
+        let pending = previous.proposals.filter { $0.state == .pending }
+        guard !pending.isEmpty else { return false }
+        if input.contains(#/^(?:undo that|undo it|undo|cancel that|delete that)[.!]?$/#) {
+            actions.tell("That change hasn’t been saved. Tap Dismiss on the card to discard it.")
+            return true
+        }
+        guard input.contains(#/^(?:actually|oops|i meant|correct that)\b/#),
+              AssistantCommand.match(text) == .editEntry else { return false }
+        let named = AssistantLookup.namedMetric(text)
+        let candidates = pending.filter { card in
+            if case .quantity(let metric, _, _) = card.entry { return named == nil || metric == named }
+            return false
+        }
+        guard candidates.count == 1, let last = candidates.first,
+              case .quantity(let metric, let old, let oldUnit) = last.entry else {
+            actions.tell("The last card is still pending. Dismiss it or name the amount you want to change.")
+            return true
+        }
+        do {
+            let (value, unit) = try actions.correction(in: text, for: metric, previous: oldUnit.quantity(fromDisplay: old))
+            guard unit.range.contains(value) else { throw AssistantRequestError("Please check the new amount and unit.") }
+            let date = try AssistantDates.timestamp(text) ?? last.date
+            var glucose = metric.id == "bloodGlucose" ? AssistantLookup.glucoseTime(text) : .unspecified
+            if glucose == .unspecified { glucose = last.glucose }
+            dismiss(last)
+            actions.propose(AssistantProposal(entry: .quantity(metric, value: value, option: unit),
+                                              date: date, glucose: glucose, replacing: last.replacing))
+        } catch { actions.tell(error.healthMessage) }
+        return true
+    }
+
     private func edit(_ id: UUID, _ change: (inout Message) -> Void) {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
         change(&messages[index])
@@ -416,14 +495,19 @@ final class AssistantConversation {
 
     // MARK: Prepared entries
 
-    /// Saves a prepared entry the user tapped Log on.
+    /// Commits the exact version of a card the user confirmed, at most once.
     func confirm(_ proposal: AssistantProposal) {
         guard let current = self.proposal(proposal.id), current.state == .pending || current.isFailed else { return }
+        if let entry = current.original, messages.flatMap(\.proposals).contains(where: {
+            $0.original?.id == entry.id && $0.state == .saving
+        }) { return }
         edit(proposal: proposal.id) { $0.state = .saving }
         Task {
             do {
                 let note = try await actions.save(current)
                 edit(proposal: proposal.id) { $0.state = .saved; $0.savedNote = note }
+            } catch EditError.originalRemains {
+                edit(proposal: proposal.id) { $0.state = .unfinished("Correction saved. Finish removing the original in History.") }
             } catch {
                 edit(proposal: proposal.id) { $0.state = .failed(error.healthMessage) }
             }
@@ -442,6 +526,12 @@ final class AssistantConversation {
         for message in messages.indices {
             guard let index = messages[message].proposals.firstIndex(where: { $0.id == id }) else { continue }
             change(&messages[message].proposals[index])
+            // A resolved card has its own status. Keep notices about any other parts of the
+            // request, but don't leave stale instructions to tap Log after it was saved.
+            if messages[message].proposals.allSatisfy({ $0.state != .pending }) {
+                let notices = messages[message].reports.filter(\.isNotice).map(\.summary)
+                messages[message].text = notices.joined(separator: "\n")
+            }
             return
         }
     }

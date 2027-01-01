@@ -99,6 +99,8 @@ struct AssistantPeriod: Equatable {
     var days: Int
     /// Since January 1, as in "this year".
     var isYearToDate = false
+    /// An explicit window may end before today.
+    var firstDay: Date?
 
     init(days: Int, isYearToDate: Bool = false) {
         self.days = min(max(days, 1), Self.longest)
@@ -106,12 +108,15 @@ struct AssistantPeriod: Equatable {
     }
 
     /// "in the last 7 days", "so far this year" or "today".
-    var phrase: String { isYearToDate ? "so far this year" : days == 1 ? "today" : "in the last \(days) days" }
-    var title: String { isYearToDate ? "This Year" : days == 1 ? "Today" : "Last \(days) Days" }
+    var phrase: String {
+        if let datesTitle { return days == 1 ? "on \(datesTitle)" : "from \(datesTitle)" }
+        return isYearToDate ? "so far this year" : days == 1 ? "today" : "in the last \(days) days"
+    }
+    var title: String { datesTitle ?? (isYearToDate ? "This Year" : days == 1 ? "Today" : "Last \(days) Days") }
 
     /// The start of its first day.
     func start(now: Date = .now, calendar: Calendar = .current) -> Date {
-        calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: now)) ?? now
+        firstDay ?? calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: now)) ?? now
     }
 
     /// Long enough that it's listed by month rather than by day.

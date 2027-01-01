@@ -521,7 +521,7 @@ struct AssistantModelTests {
     /// Nothing is prepared without an amount, for a question, or for something that isn't about logging.
     @Test(arguments: ["log my weight", "log a glass of water", "Is my blood pressure normal?",
                       "How am I doing today?", "write me a poem about cats", "what can you do?", "hi",
-                      "delete my last entry", "How much water did I drink this week?", "how much caffeine have I had",
+                      "don’t delete my last entry", "How much water did I drink this week?", "how much caffeine have I had",
                       "how's my weight trending this month", "How's my steps for this year",
                       "how did I sleep this week", "what's my heart rate been lately", "log 5000 steps"])
     func preparesNothingUnasked(text: String) async throws {

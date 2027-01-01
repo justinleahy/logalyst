@@ -1,6 +1,6 @@
 # Logalyst Privacy Policy
 
-_Effective January 1, 2027_
+_Effective January 1, 2027, updated for optional web search in Ask Logalyst_
 
 Logalyst is an iPhone and Apple Watch app for logging health data into Apple Health. It was built to keep
 your data on your devices. This policy explains what the app accesses, where that data goes, and how to remove it.
@@ -13,10 +13,11 @@ your data on your devices. This policy explains what the app accesses, where tha
   matching type. Other tape measurements stay in Logalyst on your iPhone.
 - **Your saved foods, recipes, supplies and settings sync through your own iCloud account**, end-to-end encrypted, so
   only your devices can read them. We can't see them.
-- **The only other things that leave your device** are a product barcode number, when you scan a food that
-  isn't one of your saved foods (it goes to Open Food Facts), and a restaurant or brand name, when you ask Logalyst
-  to use that brand's published nutrition for a photo of a meal (it goes to Apple Maps, to find the brand's
-  website, which Logalyst then reads like a browser would). Your photos and what you ate never leave your iPhone.
+- **Online lookups are optional.** An unsaved product's barcode goes to Open Food Facts when you scan
+  or type it. If you ask to use a brand's published nutrition for a photo, Logalyst sends the brand name to
+  Apple Maps to find its website, then reads that site. Your photos stay on your iPhone.
+- **Web search in Ask Logalyst** sends only the search terms you review and approve to DuckDuckGo,
+  along with standard request information. Logalyst doesn't attach your conversation or records.
 
 ## Health data
 
@@ -107,13 +108,31 @@ instead, the app reads only that photo, on the device, and doesn't keep it.
 
 ## Ask Logalyst
 
-If you talk to the assistant, Apple Intelligence's on-device model reads what you write on your iPhone and
-chooses what to prepare or look up. To answer, Logalyst reads the same Health data it already shows you (today's
-intake, a metric's daily totals or its readings) and your saved foods. If you ask about activity, heart or sleep
-data that Logalyst doesn't log, it reads that from Apple Health too, once you allow it (see
-[Health data](#health-data)). None of this is sent anywhere: the
-conversation, and the health data read for it, stay on your iPhone. The conversation isn't saved; it's gone when
-you close it or start a new one. Nothing is logged until you tap Log on an entry the assistant prepared.
+Ask Logalyst processes your messages on your iPhone, using the app and Apple Intelligence's on-device
+model. To answer you, it can read the Health data you've shared with Logalyst, including the additional
+read-only types described under [Health data](#health-data). It can also read your saved foods, recipes,
+supplies, goals, presets and log reminders. You review and confirm each change, including corrections and
+deletions. The conversation and search results stay in memory only until you close the chat or start a new
+one. Changes you've confirmed remain in the places described above.
+
+### Optional web search
+
+If you ask to search the web, Logalyst shows you an editable search box. No search request is made until you
+tap **Search**. Everything in that box will be sent, including any personal details you leave in it. You can
+remove those details or tap **Dismiss** to send nothing.
+
+The request goes directly to DuckDuckGo. It receives the approved terms, your IP address and standard
+request details including the app name, version and developer support address. [DuckDuckGo's privacy
+policy](https://duckduckgo.com/privacy) says it keeps anonymous queries to improve search, separate from
+IP addresses and other identifiers.
+
+Logalyst never adds Health records, saved items, preceding messages or an account identifier to a search.
+The app uses a temporary connection without stored cookies or a response cache. It shows links and snippets
+without automatically opening the sites or passing their contents to the model.
+
+If you open a result or choose **Open DuckDuckGo**, your browser loads that page. Your browser settings and
+the site's own privacy policy apply. Closing the chat doesn't clear browser history or retract requests
+already sent.
 
 ## Open Food Facts
 
@@ -160,8 +179,8 @@ and with a recipe you make from it, so you can check it later.
 
 ## Internet use
 
-Logalyst connects to the internet only to look up a barcode in Open Food Facts, to find and read a restaurant's
-or brand's published nutrition when you ask, and to reach the App Store to show and buy tips when you open the
+Logalyst uses the internet for barcode lookups, finding and reading published nutrition when you ask,
+[web searches you approve](#optional-web-search), and showing or buying tips through the App Store in the
 Tip Jar.
 
 ## Tips
@@ -181,6 +200,8 @@ them off in **Settings › Privacy & Security › Analytics & Improvements**.
   You can also go to **Settings › Apps › Health › Data Access & Devices › Logalyst**.
 - **Turn off camera access:** go to **Settings › Apps › Logalyst**.
 - **Keep meal photos to your iPhone:** leave **Restaurant or Brand** blank, and nothing about the meal is sent.
+- **Keep a search private** by dismissing the web search card before tapping **Search**. Start a new
+  chat or close Ask Logalyst to discard the conversation and results.
 - **Turn off Bluetooth access** in **Settings › Privacy & Security › Bluetooth**.
 - **Delete entries** by swiping in History or the list for a body part. You can also delete Health entries in
   the Health app.

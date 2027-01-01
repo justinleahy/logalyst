@@ -2,56 +2,8 @@ import Foundation
 import HealthKit
 import SwiftData
 
-// The assistant's own logic, without the language model: matching what was said to a metric, preparing entries for
-// the user to confirm, and summarizing what's recorded. The model (see AssistantModel) only chooses which of these
-// to call and words the answer, so amounts, ranges and totals never depend on it.
-
-/// An entry the assistant prepared. Nothing is saved to Health until the user taps Log on its card.
-struct AssistantProposal: Identifiable {
-    enum Entry {
-        case quantity(Metric, value: Double, option: UnitOption)
-        case bloodPressure(systolic: Double, diastolic: Double)
-        case symptom(Metric, Severity)
-        /// A saved food or recipe. It's read again when confirmed, so it's logged as it is then.
-        case food(SavedFoodEntity, portion: FoodPortion, meal: Meal)
-    }
-
-    enum State: Equatable {
-        case pending, saving, saved, dismissed
-        case failed(String)
-    }
-
-    let id = UUID()
-    let entry: Entry
-    var state = State.pending
-    /// Once saved, today's recorded total for an intake metric.
-    var savedNote: String?
-
-    var title: String {
-        switch entry {
-        case .quantity(let metric, _, _), .symptom(let metric, _): metric.name
-        case .bloodPressure: "Blood Pressure"
-        case .food(_, let portion, _): portion.name
-        }
-    }
-
-    var detail: String {
-        switch entry {
-        case .quantity(_, let value, let option): option.format(value)
-        case .bloodPressure(let systolic, let diastolic): "\(Int(systolic))/\(Int(diastolic)) mmHg"
-        case .symptom(_, let severity): severity.title
-        case .food(_, let portion, let meal): "\(portion.amountText) · \(portion.calorieSummary) · \(meal.title)"
-        }
-    }
-
-    var systemImage: String {
-        switch entry {
-        case .quantity(let metric, _, _), .symptom(let metric, _): metric.systemImage
-        case .bloodPressure: "heart.text.square"
-        case .food: "fork.knife"
-        }
-    }
-}
+// The assistant's matching, entry preparation and reporting logic. Both the direct routes and
+// the on-device model use these actions. Amounts, date ranges and totals are resolved here.
 
 /// Matches the words the model passes to the app's metrics and units.
 enum AssistantLookup {
@@ -83,10 +35,10 @@ enum AssistantLookup {
         return nil
     }
 
-    /// Whether `word` is `start` or begins with it. A start of three letters or fewer has to be the whole word, so
+    /// Short words must match exactly or be simple plurals, so
     /// "fat" isn't Fatigue and "tea" isn't a teaspoon.
     private static func starts(_ word: String, with start: String) -> Bool {
-        word == start || (start.count >= 4 && word.hasPrefix(start))
+        word == start || (start.count == 3 && word == start + "s") || (start.count >= 4 && word.hasPrefix(start))
     }
 
     /// The best-matching candidates: one, or several when they tie ("fat" is Total Fat, Saturated Fat or Body Fat).
@@ -106,7 +58,8 @@ enum AssistantLookup {
         let spellings: [(String, Double, [String])] = [
             ("mL", 1, ["ml", "milliliter", "milliliters", "millilitre", "millilitres"]),
             ("mL", 1000, ["l", "liter", "liters", "litre", "litres"]),
-            ("fl oz", 1, ["oz", "ounce", "ounces", "fl oz", "floz", "fluid ounce", "fluid ounces"]),
+            ("fl oz", 1, ["oz", "ounce", "ounces", "fl oz", "floz", "fluid ounce", "fluid ounces",
+                           "us fl oz", "us fluid ounce", "us fluid ounces"]),
             ("kg", 1, ["kg", "kgs", "kilo", "kilos", "kilogram", "kilograms"]),
             ("lb", 1, ["lb", "lbs", "pound", "pounds"]),
             ("g", 1, ["g", "gram", "grams"]),
@@ -154,17 +107,6 @@ enum AssistantLookup {
         return digits + text.split { !$0.isLetter }.compactMap { numberWords[String($0)] }
     }
 
-    /// The unit said right after `amount`, when the metric is logged in it: "82 kilos", "250ml", "8 fl oz".
-    static func unit(after amount: Double, in text: String, for metric: Metric) -> (option: UnitOption, factor: Double)? {
-        for match in text.lowercased().matches(of: #/(\d[\d,]*(?:\.\d+)?)\s*([a-z°%\/]+(?:\s+[a-z]+)?)/#) {
-            guard Double(match.output.1.replacingOccurrences(of: ",", with: "")) == amount else { continue }
-            let phrase = String(match.output.2)
-            let first = phrase.split(separator: " ").first.map(String.init) ?? phrase
-            if let unit = unit(phrase, for: metric) ?? unit(first, for: metric) { return unit }
-        }
-        return nil
-    }
-
     private static let severityWords: [(Severity, Set<String>)] = [
         (.mild, ["mild", "slight", "light", "little", "bit"]),
         (.moderate, ["moderate", "medium"]),
@@ -206,11 +148,14 @@ enum AssistantLookup {
     }
 
     private static let questionWords: Set<String> = ["how", "what", "did", "have", "has", "am", "is", "do", "does",
-                                                      "when", "which", "show", "tell"]
+                                                      "when", "which", "show", "tell", "where", "why", "was", "were", "should",
+                                                      "could", "can", "would", "list", "find"]
 
     /// Whether someone is asking about what's recorded rather than giving something to log.
     static func isQuestion(_ text: String) -> Bool {
-        text.contains("?") || words(text).first.map(questionWords.contains) == true
+        let input = text.lowercased()
+        if input.contains(#/^(?:could|can|would) you (?:please )?(?:log|record|add|save|create|set|change|edit|delete|undo|remove|disable|enable|remind|repeat)\b/#) { return false }
+        return text.contains("?") || words(text).first.map(questionWords.contains) == true
     }
 
     private static let periodLengths: [String: Int] = ["day": 1, "days": 1, "week": 7, "weeks": 7, "month": 30,
@@ -306,17 +251,22 @@ enum AssistantError: LocalizedError {
 /// prepared here: `propose` shows a card and `save` runs when the user confirms it. The model chooses the action,
 /// but an amount, unit or severity has to be in what the user wrote (`userText`), so it can't invent one.
 final class AssistantActions {
-    private let health: HealthStore
-    private let goals: NutritionGoals
-    private let context: ModelContext
+    let health: HealthStore
+    let goals: NutritionGoals
+    let context: ModelContext
+    let reminders: LogReminders?
     /// Shows a prepared entry for the user to confirm.
     var propose: (AssistantProposal) -> Void = { _ in }
     /// Shows what was read from Health.
     var show: (AssistantReport) -> Void = { _ in }
+    var reviewSearch: (AssistantWebSearch) -> Void = { _ in }
+    /// Kept separately so a multiline message can never turn into a different search request.
+    var currentMessage: String?
     /// The user's latest messages. Nil skips the checks against it.
     var userText: String?
 
-    init(health: HealthStore, goals: NutritionGoals, context: ModelContext) {
+    init(health: HealthStore, goals: NutritionGoals, context: ModelContext, reminders: LogReminders? = nil) {
+        self.reminders = reminders
         self.health = health
         self.goals = goals
         self.context = context
@@ -331,9 +281,17 @@ final class AssistantActions {
         if case .symptom = $0.kind { true } else { false }
     }
 
-    private static func terms(_ metric: Metric) -> [String] { [metric.name] + metric.keywords }
+    private static let aliases: [String: [String]] = [
+        "bodyTemperature": ["temperature", "temp"], "bloodGlucose": ["glucose"],
+        "inhalerUsage": ["inhaler"], "bodyMass": ["weigh", "weighed"],
+        "waistCircumference": ["waist"], "hipCircumference": ["hip"],
+        "dietaryFiber": ["fibre"], "dietaryEnergyConsumed": ["calorie"],
+    ]
 
-    private static let confirm = "Tap Log on the card to save it."
+    static func terms(_ metric: Metric) -> [String] {
+        [metric.name] + metric.keywords + (aliases[metric.id] ?? [])
+    }
+
     private static let seesCard = "The user sees the details in a card."
 
     private func names(_ metrics: [Metric]) -> String {
@@ -342,7 +300,7 @@ final class AssistantActions {
 
     // MARK: Preparing entries
 
-    func prepareQuantity(metric name: String, amount: Double, unit: String?) async -> String {
+    func prepareQuantity(metric name: String, amount: Double, unit: String?, source: String? = nil) async -> String {
         let metric: Metric
         switch AssistantLookup.best(name, among: Self.quantityMetrics, terms: Self.terms) {
         case .one(let match): metric = match
@@ -365,22 +323,24 @@ final class AssistantActions {
                     + "prepared. You can ask me how much is recorded.")
             }
         }
-        if let userText, AssistantLookup.numbers(in: userText).isEmpty {
-            // The model sometimes tries to log a question like "how much caffeine have I had". Answer it instead.
-            if AssistantLookup.isQuestion(userText) {
+        var said = unit?.trimmingCharacters(in: .whitespaces) ?? ""
+        if let input = source ?? userText {
+            if AssistantLookup.isQuestion(latestMessage ?? input) {
                 return await history(metric: metric.name, days: 1)
             }
-            return "The user didn't give an amount of \(metric.name) to log, so nothing was prepared. If they "
-                + "asked what is recorded, read it instead. Otherwise ask them how much."
+            let words = AssistantLookup.words(input)
+            guard !AssistantLookup.refusesChange(input),
+                  Self.terms(metric).contains(where: { AssistantLookup.score(words, against: AssistantLookup.words($0)) != nil }),
+                  let stated = AssistantAmount.scan(input).first(where: { $0.value == amount }) else {
+                return "The user didn't give an amount of \(metric.name) to log, so nothing was prepared. If they "
+                    + "asked what is recorded, read it instead. Otherwise ask them how much."
+            }
+            said = stated.writtenUnit(for: metric) ?? ""
         }
         let usual = health.unitOption(for: metric) ?? metric.unitOptions[0]
         var option = usual
         var factor = 1.0
-        let said = unit?.trimmingCharacters(in: .whitespaces) ?? ""
-        if let written = userText.flatMap({ AssistantLookup.unit(after: amount, in: $0, for: metric) }) {
-            // The unit the user wrote beside the amount wins over the model's.
-            (option, factor) = written
-        } else if !said.isEmpty, !["none", "null", "unit", "default"].contains(said.lowercased()) {
+        if !said.isEmpty, !["none", "null", "unit", "default"].contains(said.lowercased()) {
             guard let match = AssistantLookup.unit(said, for: metric) else {
                 let labels = metric.unitOptions.map(\.label).formatted(.list(type: .or))
                 return "\(metric.name) is logged in \(labels), not \(said). Nothing was prepared."
@@ -397,15 +357,16 @@ final class AssistantActions {
             return "\(metric.name) must be between \(low) and \(high). Nothing was prepared. "
                 + "Ask the user to check the amount."
         }
-        propose(AssistantProposal(entry: .quantity(metric, value: value, option: option)))
-        return "Ready to confirm: \(metric.name), \(option.format(value)). \(Self.confirm)"
+        return prepare(.quantity(metric, value: value, option: option), source: source)
     }
 
     func prepareBloodPressure(systolic: Double, diastolic: Double) -> String {
         let (systolic, diastolic) = (systolic.rounded(), diastolic.rounded())
         if let userText {
-            let said = AssistantLookup.numbers(in: userText)
-            guard said.contains(systolic), said.contains(diastolic) else {
+            let said = AssistantAmount.scan(userText).map(\.value)
+            guard said.contains(systolic), said.contains(diastolic),
+                  userText.lowercased().contains(#/\b(?:blood pressure|bp|systolic|diastolic)\b|\b\d{2,3}\s*(?:\/|over)\s*\d{2,3}\b/#),
+                  !AssistantLookup.refusesChange(userText), !AssistantLookup.isQuestion(latestMessage ?? "") else {
                 return "The user didn't give a blood pressure reading to log, so nothing was prepared. If they "
                     + "asked a question, answer that instead."
             }
@@ -416,8 +377,7 @@ final class AssistantActions {
                 + "and the second (diastolic) is 30 to 150 and lower than the first. Nothing was prepared. "
                 + "Ask the user to check the numbers."
         }
-        propose(AssistantProposal(entry: .bloodPressure(systolic: systolic, diastolic: diastolic)))
-        return "Ready to confirm: Blood Pressure, \(Int(systolic))/\(Int(diastolic)) mmHg. \(Self.confirm)"
+        return prepare(.bloodPressure(systolic: systolic, diastolic: diastolic))
     }
 
     func prepareSymptom(_ name: String, severity: String?) -> String {
@@ -429,70 +389,13 @@ final class AssistantActions {
             return "Logalyst has no symptom called \"\(name)\". It has \(names(Self.symptomMetrics)). "
                 + "Nothing was prepared."
         }
-        if let userText, !AssistantLookup.mentions(metric, in: userText) {
+        if let userText, !AssistantLookup.mentions(metric, in: userText) || AssistantLookup.refusesChange(userText)
+            || AssistantLookup.isQuestion(latestMessage ?? "") {
             return "The user didn't mention \(metric.name.lowercased()). Nothing was prepared."
         }
         // How bad it is comes from the user's own words when there are any, and is never guessed.
         let level = AssistantLookup.severity(in: userText ?? severity ?? "") ?? .present
-        propose(AssistantProposal(entry: .symptom(metric, level)))
-        return "Ready to confirm: \(metric.name), \(level.title). \(Self.confirm)"
-    }
-
-    /// Prepares one of the user's saved foods or recipes. Foods that aren't saved are added in the Nutrition tab.
-    func prepareFood(_ name: String, servings: Double?, meal: String?) async -> String {
-        let foods = (try? await SavedFoodQuery().suggestedEntities()) ?? []
-        let food: SavedFoodEntity
-        switch AssistantLookup.best(name, among: foods, terms: { [$0.name] }) {
-        case .one(let match): food = match
-        case .several(let matches):
-            let list = matches.prefix(5).map(\.name).formatted(.list(type: .or))
-            return "Several saved foods match \"\(name)\": \(list). Ask the user which one."
-        case .none:
-            return "There's no saved food or recipe called \"\(name)\". Nothing was prepared. New foods are added "
-                + "in the Nutrition tab with Add Food."
-        }
-        // Servings the user didn't give a number for are one serving.
-        var servings = servings ?? 1
-        if let userText, AssistantLookup.numbers(in: userText).isEmpty { servings = 1 }
-        guard servings.isFinite, servings >= 0.1, servings <= 50 else {
-            return "Servings must be between 0.1 and 50. Nothing was prepared."
-        }
-        guard var portion = food.resolve(in: context)?.portion else {
-            return "\(food.name) isn't a saved food any more. Nothing was prepared."
-        }
-        portion.servings = servings
-        portion.enter(in: nil)
-        let words = AssistantLookup.words(meal ?? "")
-        let meal = Meal.allCases.first { words.contains($0.rawValue) } ?? Meal(at: .now)
-        propose(AssistantProposal(entry: .food(food, portion: portion, meal: meal)))
-        return "Ready to confirm: \(portion.name), \(portion.amountText), \(portion.calorieSummary), at "
-            + "\(meal.title.lowercased()). \(Self.confirm)"
-    }
-
-    // MARK: Saving
-
-    /// Saves a confirmed entry, now. Returns today's recorded total for an intake metric.
-    func save(_ proposal: AssistantProposal) async throws -> String? {
-        switch proposal.entry {
-        case .quantity(let metric, let value, let option):
-            try await health.saveQuantity(metric, value: value, option: option, date: .now)
-            guard metric.category == .intake, let day = try? await health.dailyTotals(for: metric, days: 1).last,
-                  day.hasRecordedData else { return nil }
-            return "Today: \(option.format(day.value(in: option)))" + (day.isPartial ? " · Partial" : "")
-        case .bloodPressure(let systolic, let diastolic):
-            try await health.saveBloodPressure(systolic: systolic, diastolic: diastolic, date: .now)
-        case .symptom(let metric, let severity):
-            try await health.saveSymptom(metric, severity: severity, start: .now, end: .now)
-        case .food(let food, let prepared, let meal):
-            guard let saved = food.resolve(in: context) else { throw AssistantError.foodGone(food.name) }
-            var portion = saved.portion
-            portion.servings = prepared.servings
-            portion.enter(in: nil)
-            try await health.saveFoods([portion], meal: meal, date: .now)
-            saved.markLogged()
-            try? context.save()
-        }
-        return nil
+        return prepare(.symptom(metric, level))
     }
 
     // MARK: Reading
@@ -526,9 +429,9 @@ final class AssistantActions {
                 sentences.append("Also logged today: \(list).")
             }
         } catch {
-            return "Health data couldn't be read: \(error.healthMessage)"
+            return tell("Health data couldn't be read: \(error.healthMessage)")
         }
-        guard !lines.isEmpty else { return "Nothing is recorded in Apple Health for today yet." }
+        guard !lines.isEmpty else { return tell("Nothing is recorded in Apple Health for today yet.") }
         show(AssistantReport(title: "Today", systemImage: "calendar", summary: "Here's today so far.", lines: lines,
                              footnote: Self.coverageNote))
         return "Today so far: " + sentences.joined(separator: " ") + " Nothing else is recorded today. \(Self.seesCard)"
@@ -570,7 +473,7 @@ final class AssistantActions {
     }
 
     /// Something the assistant can read: a metric Logalyst logs, or other Health data like steps.
-    private enum Subject {
+    enum Subject {
         case logged(Metric)
         case health(HealthReading)
 
@@ -592,12 +495,12 @@ final class AssistantActions {
     }
 
     /// The user's latest message, which says what period they mean.
-    private var latestMessage: String? {
-        userText?.split(separator: "\n").last.map(String.init)
+    var latestMessage: String? {
+        currentMessage ?? userText?.split(separator: "\n").last.map(String.init)
     }
 
     /// Tells the user something in the app's words, so it doesn't depend on how the model relays it.
-    private func tell(_ text: String) -> String {
+    @discardableResult func tell(_ text: String) -> String {
         show(.notice(text))
         return text
     }
@@ -609,7 +512,10 @@ final class AssistantActions {
     /// averages for what's measured all day, like heart rate, or the readings themselves for the rest. The period
     /// is the one the user named, if they did, since the model often gets it wrong.
     func history(metric name: String, days: Int, now: Date = .now) async -> String {
-        let period = latestMessage.flatMap { AssistantLookup.period(in: $0, now: now) } ?? AssistantPeriod(days: days)
+        let period: AssistantPeriod
+        do {
+            period = try latestMessage.flatMap { try AssistantDates.range($0, now: now) } ?? AssistantPeriod(days: days)
+        } catch { return tell(error.localizedDescription) }
         var match = AssistantLookup.best(name, among: Subject.all, terms: \.terms)
         if case .none = match, let latestMessage {
             // The model may have reworded it. What the user wrote may still name something.
@@ -623,7 +529,7 @@ final class AssistantActions {
                 return try await history(of: reading, period: period, now: now)
             case .several(let matches):
                 let names = matches.map(\.name).formatted(.list(type: .or))
-                return "\"\(name)\" could be \(names). Ask the user which one."
+                return tell("Which do you mean, \(names)?")
             case .none:
                 return tell("Logalyst can't read \"\(name)\" from Apple Health. Besides what you log here, it can "
                     + "read \(HealthReading.list).")
@@ -636,15 +542,16 @@ final class AssistantActions {
     private func history(of metric: Metric, period: AssistantPeriod, now: Date) async throws -> String {
         if case .quantity(let id, _) = metric.kind, HKQuantityType(id).aggregationStyle == .cumulative,
            let option = health.unitOption(for: metric) {
-            let totals = try await health.dailyTotals(for: metric, days: period.days)
+            let totals = try await health.dailyTotals(for: metric, days: period.days, endingBefore: period.end(now: now))
             let result = Self.totalsReport(of: metric, totals: totals, option: option,
                                            goal: goals.goal(for: metric, in: option), period: period, now: now)
             return shown(result)
         }
-        let samples = try await health.samples(of: metric, since: period.start(now: now), limit: 1000)
+        let samples = try await health.samples(of: metric, since: period.start(now: now),
+                                               before: period.end(now: now), limit: nil)
         guard !samples.isEmpty else {
             let none = "No \(metric.name) is recorded in Apple Health \(period.phrase)."
-            guard let latest = try await health.latestSample(of: metric), let text = reading(latest, of: metric)
+            guard period.firstDay == nil, let latest = try await health.latestSample(of: metric), let text = reading(latest, of: metric)
             else { return tell(none) }
             return tell("\(none) The most recent is \(text) on "
                 + "\(latest.startDate.formatted(date: .abbreviated, time: .omitted)).")
@@ -658,7 +565,7 @@ final class AssistantActions {
         try await health.requestReadAuthorization(for: HealthReading.readTypes)
         let calendar = Calendar.current
         let start = period.start(now: now, calendar: calendar)
-        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let end = period.end(now: now)
         var result: (summary: String, report: AssistantReport?)
         switch reading.kind {
         case .total(let id):
@@ -675,16 +582,17 @@ final class AssistantActions {
                                                       every: DateComponents(day: period.days)).first
             let byMonth = period.isListedByMonth
             let anchor = byMonth ? calendar.dateInterval(of: .month, for: start)?.start ?? start : start
-            let buckets = try await health.statistics(of: id, from: anchor, to: end,
-                                                      every: byMonth ? DateComponents(month: 1) : DateComponents(day: 1))
+            let buckets = try await health.statistics(of: id, from: start, to: end,
+                                                      every: byMonth ? DateComponents(month: 1) : DateComponents(day: 1),
+                                                      anchor: anchor)
             result = Self.measurementReport(name: reading.name, systemImage: reading.systemImage, overall: overall,
                                             buckets: buckets, byMonth: byMonth, option: option, period: period)
             if period.days > 30 {
                 result.report?.footnote? += " Only as far back as you've let Logalyst read."
             }
         case .sleep:
-            let intervals = try await health.sleepIntervals(from: start.addingTimeInterval(-Self.nightShift), to: now)
-            let nights = Self.sleepNights(intervals, calendar: calendar).filter { $0.day >= start }
+            let intervals = try await health.sleepIntervals(from: start.addingTimeInterval(-Self.nightShift), to: min(now, end))
+            let nights = Self.sleepNights(intervals, calendar: calendar).filter { $0.day >= start && $0.day < end }
             result = Self.dailyReport(name: reading.name, systemImage: reading.systemImage, days: nights,
                                       period: period, adds: false, noun: "night", format: Self.duration,
                                       footnote: "Time asleep recorded in Health, counted on the day you woke up."
@@ -813,7 +721,7 @@ final class AssistantActions {
 
     /// A night is counted on the day it ends, and the day turns over at 6 PM so a night broken by time awake
     /// around midnight stays one night.
-    private static let nightShift: TimeInterval = 6 * 3600
+    static let nightShift: TimeInterval = 6 * 3600
 
     /// Time asleep each night in seconds, oldest first. Stretches from different sources overlap (a watch and a
     /// phone both record the same night), so they're merged before they're added up.
@@ -870,7 +778,9 @@ final class AssistantActions {
     private func reading(_ sample: HKSample, of metric: Metric) -> String? {
         switch sample {
         case let quantity as HKQuantitySample:
-            health.unitOption(for: metric).map { $0.format($0.displayValue(from: quantity.quantity)) }
+            health.unitOption(for: metric).map {
+                $0.format($0.displayValue(from: quantity.quantity)) + AssistantLookup.glucoseDescription(quantity)
+            }
         case let correlation as HKCorrelation:
             health.bloodPressureValues(correlation).map { "\(Int($0.systolic))/\(Int($0.diastolic)) mmHg" }
         case let category as HKCategorySample:
