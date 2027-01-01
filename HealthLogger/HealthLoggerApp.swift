@@ -17,6 +17,7 @@ struct HealthLoggerApp: App {
     private let cloudSettings: CloudSettings
     /// Tells Siri about food names as foods and recipes change.
     private let foodShortcutNames = FoodShortcutNames()
+    private let refillReminders: RefillReminders
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -38,6 +39,7 @@ struct HealthLoggerApp: App {
             goals.reload()
             reminders.reload()
         }
+        refillReminders = RefillReminders(container: container)
         // Lets Siri match phrases like "Log my weight" against the metric list.
         HealthLoggerShortcuts.updateAppShortcutParameters()
     }
@@ -48,6 +50,7 @@ struct HealthLoggerApp: App {
                 .environment(health)
                 .environment(goals)
                 .environment(reminders)
+                .environment(refillReminders)
                 .environment(tipJar)
                 .modelContainer(container)
         }
@@ -55,6 +58,7 @@ struct HealthLoggerApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 reminders.reschedule()
+                refillReminders.reschedule()
                 cloudSettings.sync()
                 Task { await health.finishPendingEdits() }
             }
@@ -63,9 +67,11 @@ struct HealthLoggerApp: App {
 
     static let cloudContainerID = "iCloud.com.justinleahy.HealthLogger"
 
-    /// Saved foods, recipes and settings, synced to the user's private iCloud database with every field
+    /// Saved foods, recipes, supplies and settings, synced to the user's private iCloud database with every field
     /// end-to-end encrypted. If iCloud can't be set up, they're kept on this device only.
-    private static let models: [any PersistentModel.Type] = [Food.self, Recipe.self, SyncedSetting.self]
+    private static let models: [any PersistentModel.Type] = [
+        Food.self, Recipe.self, SyncedSetting.self, Supply.self, SupplyEntry.self,
+    ]
 
     /// The app's one container, which its screens and its Siri and Shortcuts actions share. Made on first use.
     static let sharedContainer = makeContainer()
@@ -80,7 +86,7 @@ struct HealthLoggerApp: App {
                 return try ModelContainer(for: schema, configurations: ModelConfiguration(
                     schema: schema, cloudKitDatabase: .none))
             } catch {
-                fatalError("Couldn't open saved foods: \(error)")
+                fatalError("Couldn't open saved data: \(error)")
             }
         }
     }
