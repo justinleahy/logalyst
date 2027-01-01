@@ -4,6 +4,12 @@ Drafts of the App Store "What's New" text, newest first. Trim to fit when submit
 
 ## 1.2 (34) — TestFlight
 
+Archived and uploaded to App Store Connect on January 1, 2027 from commit `a63401c` using Xcode 27.3.
+App Store Connect confirmed **Testing** for **Vitals Log Internal**. The archive and upload log are in
+`build/testflight-1.2-34/`. Signatures and matching dSYMs were verified for the iPhone app, Watch app and both
+widget extensions. All 293 unit and HealthKit tests passed on iOS 27.0. Manual simulator checks covered adding,
+editing and deleting both local and Health entries. A live Bluetooth check with the physical tape is still needed.
+
 Adds guided tape logging on iPhone to build 33. Enter any of 12 measurements manually or connect a RENPHO
 RF-BMF01. Each body part has placement instructions, history and a trend chart. The CloudKit schema is unchanged.
 Waist and, on iOS 27.3 or later, hips go to Health. Other tape measurements stay on this iPhone.
