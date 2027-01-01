@@ -2,7 +2,7 @@
 import SwiftData
 import SwiftUI
 
-/// Launched with `-SeedScreenshotData YES` in a fresh simulator, fills Health and My Foods with a believable
+/// Launched with `-SeedScreenshotData YES` in a fresh simulator, fills Health, My Foods and Supplies with a believable
 /// week of entries for App Store screenshots. Runs once per install.
 enum ScreenshotData {
     private static let seededKey = "didSeedScreenshotData"
@@ -52,6 +52,8 @@ enum ScreenshotData {
             try? await health.saveFoods(portions, meal: meal, date: date)
         }
 
+        addSupplies(to: context, at: at)
+
         // Past week, so the 7-day charts and history have some shape.
         let waterByDay: [Double] = [0, 64, 72, 56, 80, 68, 76]
         for daysAgo in 1...6 {
@@ -86,6 +88,29 @@ enum ScreenshotData {
         if let brushing = Metric.metric(id: "HKCategoryTypeIdentifierToothbrushingEvent") {
             try? await health.saveTimedEvent(brushing, duration: 120, end: at(0, 7, 15))
         }
+    }
+
+    private static func addSupplies(to context: ModelContext, at: (_ daysAgo: Int, _ hour: Int, _ minute: Int) -> Date) {
+        func add(_ name: String, _ symbol: String, _ unit: String, tracksUse: Bool = true, _ events: [SupplyEvent]) {
+            let supply = Supply(name: name)
+            supply.symbol = symbol
+            supply.unit = unit
+            supply.tracksUse = tracksUse
+            supply.useAmount = events.last { $0.kind == .use }?.amount ?? 1
+            context.insert(supply)
+            events.forEach { supply.log($0) }
+        }
+        func refill(_ daysAgo: Int, _ amount: Double, _ cost: Double) -> SupplyEvent {
+            SupplyEvent(kind: .refill, date: at(daysAgo, 7, 0), amount: amount, cost: cost)
+        }
+        add("Coffee Pods", "cup.and.saucer", "pods",
+            [refill(56, 60, 38.99), refill(26, 60, 41.99)]
+                + (0..<56).map { SupplyEvent(kind: .use, date: at($0, 8, 5), amount: 2) })
+        add("Dog Food", "pawprint", "cups",
+            [refill(20, 120, 64.99)] + (0..<20).map { SupplyEvent(kind: .use, date: at($0, 18, 0), amount: 3) })
+        add("Laundry Detergent", "washer", "bottles", tracksUse: false,
+            [refill(130, 1, 12.99), refill(84, 1, 12.99), refill(40, 1, 13.49)])
+        try? context.save()
     }
 
     private static let savedFoods: [FoodDraft] = [

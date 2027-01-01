@@ -10,7 +10,7 @@ struct ContentView: View {
     @State private var tab = AppTab.log
     @State private var logPath: [Metric] = []
 
-    private enum AppTab { case log, nutrition, history, options }
+    private enum AppTab { case log, nutrition, supplies, history, options }
 
     var body: some View {
         Group {
@@ -18,6 +18,7 @@ struct ContentView: View {
                 TabView(selection: $tab) {
                     Tab("Log", systemImage: "plus.circle", value: .log) { LogView(path: $logPath) }
                     Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { NutritionView() }
+                    Tab("Supplies", systemImage: "shippingbox", value: .supplies) { SuppliesView() }
                     Tab("History", systemImage: "clock", value: .history) { HistoryView() }
                     Tab("Options", systemImage: "gearshape", value: .options) { OptionsView() }
                 }
@@ -62,6 +63,8 @@ struct ContentView: View {
             logPath = [metric]
         case .nutrition:
             tab = .nutrition
+        case .supplies:
+            tab = .supplies
         case nil:
             break
         }
