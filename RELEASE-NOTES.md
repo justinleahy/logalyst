@@ -4,6 +4,14 @@ Drafts of the App Store "What's New" text, newest first. Trim to fit when submit
 
 ## 1.2 (35) — TestFlight
 
+Archived and uploaded to App Store Connect on January 1, 2027 from commit `2655a29` using Xcode 27.3.
+App Store Connect confirmed **Testing** for **Vitals Log Internal** after processing.
+The archive, upload log and test summary are in `build/testflight-1.2-35/`. The archive contains the full
+887 × 1774 figure. Signatures and dSYMs match for the iPhone app, Watch app and both widget extensions.
+All 296 unit and HealthKit tests and four diagram UI tests passed on iOS 27.0. All 18 focused unit tests and
+the same four UI tests passed on iOS 26.5. Simulator checks covered direct taps on all 12 sites and the
+guide in both light and dark mode. Live readings from the physical tape still need verification.
+
 Each of the 12 tape measurements now has a close-up of where to wrap the tape. Tap **View diagram** to see the
 full figure, compare nearby positions or choose a side. The guide is also available on the individual Waist and
 Hip Circumference forms where supported.
