@@ -13,6 +13,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Logalyst connects to your smart measuring tape to read body measurements you choose to save.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

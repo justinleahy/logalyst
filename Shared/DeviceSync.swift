@@ -13,15 +13,19 @@ struct RemoteState: Sendable {
     var goals: [String: Double]?
     /// Edited presets keyed by metric ID then unit label. Only the iPhone sends these, since presets are edited there.
     var presets: [String: [String: [Double]]]?
+    /// The label of the unit the iPhone shows each metric in, keyed by metric ID. Only the iPhone sends these, since
+    /// units are picked there.
+    var units: [String: String]?
 }
 
-/// Keeps favorites, goals and presets in step between the iPhone and Watch apps through the WatchConnectivity application
+/// Keeps favorites, goals, presets and units in step between the iPhone and Watch apps through the WatchConnectivity application
 /// context, which always holds the latest state and is delivered even if the other app isn't running.
 nonisolated final class DeviceSync: NSObject, WCSessionDelegate, Sendable {
     private static let idsKey = "favoriteIDs"
     private static let updatedKey = "favoritesUpdated"
     private static let goalsKey = "nutritionGoals"
     private static let presetsKey = "customPresets"
+    private static let unitsKey = "units"
 
     /// Called with the other device's state after activation and on every update.
     private let onReceive: @MainActor @Sendable (RemoteState) -> Void
@@ -49,8 +53,12 @@ nonisolated final class DeviceSync: NSObject, WCSessionDelegate, Sendable {
         update([Self.presetsKey: presets])
     }
 
+    func send(units: [String: String]) {
+        update([Self.unitsKey: units])
+    }
+
     /// Merges values into the context this device last sent. Each update replaces the whole context, so sending
-    /// favorites alone would otherwise drop the goals and presets, and vice versa.
+    /// favorites alone would otherwise drop the goals, presets and units, and vice versa.
     private func update(_ values: [String: Any]) {
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
@@ -66,7 +74,8 @@ nonisolated final class DeviceSync: NSObject, WCSessionDelegate, Sendable {
 
     private func deliver(_ context: [String: Any]) {
         var state = RemoteState(goals: context[Self.goalsKey] as? [String: Double],
-                                presets: context[Self.presetsKey] as? [String: [String: [Double]]])
+                                presets: context[Self.presetsKey] as? [String: [String: [Double]]],
+                                units: context[Self.unitsKey] as? [String: String])
         if let ids = context[Self.idsKey] as? [String], let updated = context[Self.updatedKey] as? Date {
             state.favorites = FavoritesState(ids: ids, updated: updated)
         }

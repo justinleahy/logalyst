@@ -11,6 +11,7 @@ struct RecipeEditor: View {
     @State private var servings: Double
     @State private var ingredients: [FoodPortion]
     @State private var addingIngredient = false
+    @State private var saveError: String?
 
     init(recipe: Recipe? = nil, ingredients: [FoodPortion] = [], onSave: @escaping (Recipe) -> Void) {
         self.recipe = recipe
@@ -47,10 +48,11 @@ struct RecipeEditor: View {
             } header: {
                 Text("Ingredients")
             } footer: {
-                Text("Amounts are in servings of each food. Swipe to remove one.")
+                Text("Amounts are in servings of each food, or by weight or volume when that serving basis is known. "
+                     + "Swipe to remove one.")
             }
-            if servings > 0 {
-                NutritionTotals(portions: [perServing], title: "Nutrition per Serving")
+            if servings.isFinite && servings > 0 && !used.isEmpty {
+                NutritionTotals(portions: [perServing], title: "Nutrition per Serving", ingredientDetails: used)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -63,29 +65,36 @@ struct RecipeEditor: View {
         }
         .sheet(isPresented: $addingIngredient) {
             NavigationStack {
-                IngredientPicker { ingredient in
-                    ingredients.append(ingredient)
+                FoodPicker(title: "Add Ingredient") { picked in
+                    ingredients += picked
                     addingIngredient = false
                 }
                 .cancelButton { addingIngredient = false }
             }
         }
+        .alert("Couldn't Save Recipe", isPresented: .constant(saveError != nil)) {
+            Button("OK") { saveError = nil }
+        } message: {
+            Text(saveError ?? "")
+        }
     }
 
     private var used: [FoodPortion] {
-        ingredients.filter { $0.servings > 0 }
+        ingredients.filter { $0.servings.isFinite && $0.servings > 0 }
     }
 
     private var perServing: FoodPortion {
-        FoodPortion(name: name, nutrients: Recipe.perServing(used, servings: servings))
+        FoodPortion(name: name, nutrients: Recipe.perServing(used, servings: servings),
+                    nutrientCoverage: Recipe.perServingCoverage(used))
     }
 
     private var isValid: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty && servings > 0 && !used.isEmpty
+        !name.trimmingCharacters(in: .whitespaces).isEmpty && servings.isFinite && servings > 0 && !used.isEmpty
     }
 
     private func save() {
         let name = name.trimmingCharacters(in: .whitespaces)
+        let previous = recipe.map { (name: $0.name, servings: $0.servings, ingredients: $0.ingredients) }
         let saved: Recipe
         if let recipe {
             recipe.name = name
@@ -96,64 +105,20 @@ struct RecipeEditor: View {
             saved = Recipe(name: name, servings: servings, ingredients: used)
             context.insert(saved)
         }
-        onSave(saved)
-    }
-}
-
-/// Picks a saved food to add to a recipe, one serving to start, or makes a new one.
-private struct IngredientPicker: View {
-    let onPick: (FoodPortion) -> Void
-
-    @Query(sort: \Food.name) private var foods: [Food]
-    @State private var search = ""
-    @State private var creating = false
-
-    var body: some View {
-        List(visibleFoods) { food in
-            Button {
-                onPick(food.portion)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(food.name).foregroundStyle(.primary)
-                    if !food.summary.isEmpty {
-                        Text(food.summary).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+        do {
+            // Autosave may not run before the app closes. Only dismiss once the recipe is on disk.
+            try context.save()
+            onSave(saved)
+        } catch {
+            if let previous {
+                saved.name = previous.name
+                saved.servings = previous.servings
+                saved.ingredients = previous.ingredients
+            } else {
+                // Undo only this insertion so another attempt cannot create a duplicate recipe.
+                context.delete(saved)
             }
-        }
-        .overlay {
-            if foods.isEmpty {
-                ContentUnavailableView {
-                    Label("No Foods Yet", systemImage: "fork.knife")
-                } description: {
-                    Text("Recipes are made from your saved foods. Create one to add it.")
-                } actions: {
-                    Button("New Food") { creating = true }
-                }
-            } else if visibleFoods.isEmpty {
-                ContentUnavailableView.search(text: search)
-            }
-        }
-        .searchable(text: $search, prompt: "Search My Foods")
-        .navigationTitle("Add Ingredient")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Button("New Food", systemImage: "plus") { creating = true }
-        }
-        .sheet(isPresented: $creating) {
-            NavigationStack {
-                FoodEditor { food in
-                    creating = false
-                    onPick(food.portion)
-                }
-                .cancelButton { creating = false }
-            }
-        }
-    }
-
-    private var visibleFoods: [Food] {
-        search.isEmpty ? foods : foods.filter {
-            $0.name.localizedStandardContains(search) || $0.brand.localizedStandardContains(search)
+            saveError = error.localizedDescription
         }
     }
 }

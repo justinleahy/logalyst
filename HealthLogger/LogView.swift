@@ -1,12 +1,18 @@
 import SwiftUI
 
 struct LogView: View {
-    @Binding var path: [Metric]
+    enum Selection: Hashable {
+        case metric(Metric)
+        case tape(BodyPart)
+    }
+
+    @Binding var selection: Selection?
     @Environment(HealthStore.self) private var health
     @State private var search = ""
 
     var body: some View {
-        NavigationStack(path: $path) {
+        // The list beside the entry form on a wide screen, like iPhone Duo's inner display; a stack everywhere else.
+        SidebarDetailView(selection: $selection) {
             List {
                 if search.isEmpty {
                     Section {
@@ -20,24 +26,34 @@ struct LogView: View {
                     }
                     ForEach(MetricCategory.allCases) { category in
                         Section {
+                            if category == .body { tapeLink(part: .neck) }
                             ForEach(Metric.metrics(in: category)) { row(for: $0) }
                         } header: {
                             Label(category.title, systemImage: category.systemImage)
                         }
                     }
                 } else {
+                    if let part = BodyPart.search(search) { tapeLink(part: part) }
                     ForEach(searchResults) { row(for: $0) }
                 }
             }
             .overlay {
-                if !search.isEmpty && searchResults.isEmpty {
+                if !search.isEmpty && searchResults.isEmpty && BodyPart.search(search) == nil {
                     ContentUnavailableView.search(text: search)
                 }
             }
             .searchable(text: $search, prompt: "Search Metrics")
             .navigationTitle("Log Health Data")
-            // A widget link can swap the open metric; the id gives the new one fresh state.
-            .navigationDestination(for: Metric.self) { EntryView(metric: $0).id($0) }
+        } detail: { item in
+            switch item {
+            case .metric(let metric):
+                EntryView(metric: metric, onSaved: { selection = nil }).id(metric)
+            case .tape(let part):
+                TapeMeasurementsView(part: part).id(part)
+            }
+        } placeholder: {
+            ContentUnavailableView("No Metric Selected", systemImage: "plus.circle",
+                                   description: Text("Choose a metric to log."))
         }
     }
 
@@ -45,8 +61,23 @@ struct LogView: View {
         Metric.search(search)
     }
 
+    private func tapeLink(part: BodyPart) -> some View {
+        SidebarLink(value: .tape(part), selection: $selection) {
+            Label {
+                VStack(alignment: .leading) {
+                    Text("Tape Measurements")
+                    Text(search.isEmpty ? "Bluetooth or manual entry" : part.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "figure.arms.open")
+            }
+        }
+    }
+
     private func row(for metric: Metric) -> some View {
-        NavigationLink(value: metric) {
+        SidebarLink(value: .metric(metric), selection: $selection) {
             Label(metric.name, systemImage: metric.systemImage)
         }
         .favoriteActions(for: metric)

@@ -1,10 +1,35 @@
 import SwiftUI
 import HealthKit
 
+extension View {
+    /// A keyboard toolbar in a pushed form gets an invalid frame on iOS 27.
+    /// Keep Done above the number pad and within the current entry pane.
+    func entryKeyboardDone(when focused: Bool, dismiss: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if focused {
+                Button(action: dismiss) {
+                    Text("Done")
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .background(.bar)
+            }
+        }
+    }
+}
+
 struct EntryView: View {
     let metric: Metric
-    /// An entry to change. Health can't edit a sample, so saving logs the new values and then deletes this one.
+    /// An entry to change. Health can't edit a sample, so saving logs the new values and then deletes this one
+    /// (see `HealthStore.replace`).
     var editing: LoggedEntry?
+    /// When editing from a tape session, stay in the unit the user is viewing.
+    var initialUnit: UnitOption?
+    /// Called after saving; pops this screen when nil.
+    var onSaved: (() -> Void)?
 
     @Environment(HealthStore.self) private var health
     @Environment(\.dismiss) private var dismiss
@@ -14,6 +39,7 @@ struct EntryView: View {
     @State private var hasDuration = false
     @State private var option: UnitOption?
     @State private var value: Double?
+    @State private var tape = SmartTape()
     @State private var systolic: Double?
     @State private var diastolic: Double?
     @State private var severity = Severity.mild
@@ -24,8 +50,8 @@ struct EntryView: View {
     @State private var saved = false
     /// A save is in flight, so another tap doesn't log the entry twice.
     @State private var isSaving = false
-    /// The edit saved but the original couldn't be deleted, so leave after the alert rather than save it twice.
-    @State private var closeAfterError = false
+    /// The edit saved but the original couldn't be deleted, so offer to finish it rather than save it twice.
+    @State private var incompleteEdit: IncompleteEdit?
     @FocusState private var focusedField: Field?
 
     private enum Field { case value, systolic, diastolic }
@@ -46,16 +72,17 @@ struct EntryView: View {
             }
 
             Section {
-                DatePicker(dateLabel, selection: $date,
-                           in: ...Date.now)
+                FittedDatePicker(title: dateLabel, selection: $date, range: .distantPast ... .now)
                 if isSymptom {
                     Toggle("Has Duration", isOn: $hasDuration)
                     if hasDuration {
-                        DatePicker("Ended", selection: $endDate, in: date...Date.now)
+                        FittedDatePicker(title: "Ended", selection: $endDate, range: date ... .now)
                     }
                 }
             }
         }
+        .disabled(isSaving)
+        .tapeSession(tape)
         .navigationTitle(metric.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -63,21 +90,14 @@ struct EntryView: View {
                 Button("Save", action: save).disabled(!isValid || isSaving)
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focusedField = nil }
-            }
-        }
+        .entryKeyboardDone(when: focusedField != nil) { focusedField = nil }
         .sensoryFeedback(.success, trigger: saved)
-        .alert(closeAfterError ? "Couldn't Remove Original" : "Couldn't Save", isPresented: .constant(error != nil)) {
-            Button("OK") {
-                error = nil
-                if closeAfterError { dismiss() }
-            }
+        .alert("Couldn't Save", isPresented: .constant(error != nil)) {
+            Button("OK") { error = nil }
         } message: {
             Text(error ?? "")
         }
+        .incompleteEditAlert($incompleteEdit) { finish() }
         .task { await prefill() }
     }
 
@@ -87,13 +107,16 @@ struct EntryView: View {
     private func quantitySection(options: [UnitOption], isGlucose: Bool) -> some View {
         if let option {
             Section {
-                HStack {
-                    TextField(option.format(option.defaultValue), value: $value,
-                              format: .number.precision(.fractionLength(0...option.fractionDigits)))
-                        .keyboardType(option.fractionDigits > 0 ? .decimalPad : .numberPad)
-                        .font(.title2.monospacedDigit())
-                        .focused($focusedField, equals: .value)
-                    Text(option.label).foregroundStyle(.secondary)
+                if let tapePart { MeasurementDiagramRow(part: tapePart) }
+                if !tape.isMeasuring {
+                    HStack {
+                        TextField(option.format(option.defaultValue), value: $value,
+                                  format: .number.precision(.fractionLength(0...option.fractionDigits)))
+                            .keyboardType(option.fractionDigits > 0 ? .decimalPad : .numberPad)
+                            .font(.title2.monospacedDigit())
+                            .focused($focusedField, equals: .value)
+                        Text(option.label).foregroundStyle(.secondary)
+                    }
                 }
                 if options.count > 1 {
                     Picker("Unit", selection: unitBinding) {
@@ -109,7 +132,10 @@ struct EntryView: View {
             } footer: {
                 Text("Valid range: \(option.format(option.range.lowerBound)) – \(option.format(option.range.upperBound))")
             }
-            presetsSection(option: option)
+            if supportsTape {
+                TapeSection(tape: tape, unit: option)
+            }
+            if !tape.isMeasuring { presetsSection(option: option) }
         }
     }
 
@@ -233,6 +259,16 @@ struct EntryView: View {
         if case .symptom = metric.kind { true } else { false }
     }
 
+    private var tapePart: BodyPart? { BodyPart.allCases.first { $0.metric == metric } }
+    private var supportsTape: Bool { tapePart != nil }
+
+    /// While measuring, a prefilled value or a moving tape must never enable Save.
+    private var quantityValue: Double? {
+        guard tape.isMeasuring else { return value }
+        guard let held = tape.reading.held else { return nil }
+        return option?.displayLength(centimeters: held)
+    }
+
     /// Switching units converts the typed value so it still means the same amount.
     private var unitBinding: Binding<UnitOption?> {
         Binding {
@@ -240,7 +276,7 @@ struct EntryView: View {
         } set: { newOption in
             if let old = option, let new = newOption, let current = value {
                 let converted = new.displayValue(current, from: old)
-                value = (converted / new.step).rounded() * new.step
+                value = supportsTape ? converted : (converted / new.step).rounded() * new.step
             }
             option = newOption
         }
@@ -249,7 +285,7 @@ struct EntryView: View {
     private var isValid: Bool {
         switch metric.kind {
         case .quantity:
-            guard let option, let value else { return false }
+            guard let option, let value = quantityValue else { return false }
             return option.range.contains(value)
         case .bloodPressure:
             guard let systolic, let diastolic else { return false }
@@ -274,7 +310,7 @@ struct EntryView: View {
             if metric.category == .body || metric.category == .vitals {
                 value = await health.latestValue(for: metric, option: preferred)
             }
-            focusedField = .value
+            if !supportsTape { focusedField = .value }
         case .bloodPressure:
             if let last = await health.latestBloodPressure() {
                 systolic = last.systolic
@@ -291,13 +327,13 @@ struct EntryView: View {
         date = sample.startDate
         switch metric.kind {
         case .quantity:
-            guard let preferred = health.unitOption(for: metric),
+            guard let preferred = initialUnit ?? health.unitOption(for: metric),
                   let quantity = (sample as? HKQuantitySample)?.quantity else { return }
             option = preferred
             value = preferred.displayValue(from: quantity)
             let storedMealTime = sample.metadata?[HKMetadataKeyBloodGlucoseMealTime] as? Int
             mealTime = BloodGlucoseMealTime.allCases.first { $0.healthKitValue?.rawValue == storedMealTime } ?? .unspecified
-            focusedField = .value
+            if !supportsTape { focusedField = .value }
         case .bloodPressure:
             if let correlation = sample as? HKCorrelation, let values = health.bloodPressureValues(correlation) {
                 systolic = values.systolic
@@ -320,48 +356,48 @@ struct EntryView: View {
     }
 
     private func save() {
-        guard !isSaving else { return }
+        guard !isSaving, isValid else { return }
         isSaving = true
         Task {
             do {
+                // Editing deletes the original only after the correction saved, so a failure can leave both
+                // entries, never lose one.
                 try await saveEntry()
             } catch {
-                self.error = error.healthMessage
-                isSaving = false
+                if let incomplete = IncompleteEdit(error) {
+                    // The correction saved, so Save stays off; the alert offers to finish the edit.
+                    incompleteEdit = incomplete
+                } else {
+                    self.error = error.healthMessage
+                    isSaving = false
+                }
                 return
             }
-            // From here the screen closes, so Save stays off.
-            // Deleting only after the new entry saved means a failure can leave a duplicate, never lose the entry.
-            if let editing {
-                do {
-                    try await health.delete(editing)
-                } catch {
-                    closeAfterError = true
-                    self.error = "The new entry was saved, but the original is still in Health, so History shows both. "
-                        + "Swipe to delete the one you don't want.\n\n\(error.healthMessage)"
-                    return
-                }
-            }
             saved.toggle()
-            dismiss()
+            finish()
         }
+    }
+
+    private func finish() {
+        if let onSaved { onSaved() } else { dismiss() }
     }
 
     private func saveEntry() async throws {
         switch metric.kind {
         case .quantity:
-            guard let option, let value else { return }
-            try await health.saveQuantity(metric, value: value, option: option, date: date, mealTime: mealTime)
+            guard let option, let value = quantityValue else { return }
+            try await health.saveQuantity(metric, value: value, option: option, date: date, mealTime: mealTime,
+                                          replacing: editing)
         case .bloodPressure:
             guard let systolic, let diastolic else { return }
-            try await health.saveBloodPressure(systolic: systolic, diastolic: diastolic, date: date)
+            try await health.saveBloodPressure(systolic: systolic, diastolic: diastolic, date: date, replacing: editing)
         case .symptom:
             try await health.saveSymptom(metric, severity: severity, start: date,
-                                         end: hasDuration ? endDate : date)
+                                         end: hasDuration ? endDate : date, replacing: editing)
         case .timedEvent:
-            try await health.saveTimedEvent(metric, duration: duration, end: date)
+            try await health.saveTimedEvent(metric, duration: duration, end: date, replacing: editing)
         case .sexualActivity:
-            try await health.saveSexualActivity(protection: protection, date: date)
+            try await health.saveSexualActivity(protection: protection, date: date, replacing: editing)
         }
     }
 }

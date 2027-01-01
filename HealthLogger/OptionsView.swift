@@ -3,14 +3,19 @@ import SwiftUI
 struct OptionsView: View {
     @Environment(HealthStore.self) private var health
     @Environment(LogReminders.self) private var reminders
+    @State private var selection: Page?
+
+    /// The screens Options opens.
+    private enum Page: Hashable {
+        case reminders, units, tipJar
+    }
 
     var body: some View {
-        NavigationStack {
+        // The list beside the open screen on a wide screen, like iPhone Duo's inner display; a stack everywhere else.
+        SidebarDetailView(selection: $selection) {
             Form {
                 Section {
-                    NavigationLink {
-                        LogRemindersView()
-                    } label: {
+                    SidebarLink(value: .reminders, selection: $selection) {
                         LabeledContent {
                             Text(reminderCount == 0 ? "Off" : "\(reminderCount) On")
                         } label: {
@@ -21,9 +26,7 @@ struct OptionsView: View {
                     Text("Get reminded to log water, blood pressure, weight or any other metric, on a schedule you choose.")
                 }
                 Section {
-                    NavigationLink {
-                        UnitsView()
-                    } label: {
+                    SidebarLink(value: .units, selection: $selection) {
                         LabeledContent {
                             Text(customUnitCount == 0 ? "Automatic" : "\(customUnitCount) Custom")
                         } label: {
@@ -34,9 +37,7 @@ struct OptionsView: View {
                     Text("Choose how values are shown and entered, like kilograms or pounds.")
                 }
                 Section {
-                    NavigationLink {
-                        TipJarView()
-                    } label: {
+                    SidebarLink(value: .tipJar, selection: $selection) {
                         Label("Tip Jar", systemImage: "heart")
                     }
                 } footer: {
@@ -48,6 +49,15 @@ struct OptionsView: View {
                 }
             }
             .navigationTitle("Options")
+        } detail: { page in
+            switch page {
+            case .reminders: LogRemindersView()
+            case .units: UnitsView()
+            case .tipJar: TipJarView()
+            }
+        } placeholder: {
+            ContentUnavailableView("No Option Selected", systemImage: "gearshape",
+                                   description: Text("Choose an option to change it."))
         }
     }
 

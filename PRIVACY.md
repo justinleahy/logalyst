@@ -9,8 +9,8 @@ your data on your devices. This policy explains what the app accesses, where tha
 
 - **We don't collect your data.** Logalyst has no accounts, no servers of its own, and no analytics,
   advertising or tracking.
-- **Your health data stays in Apple Health.** The app reads and writes it only on your devices, and never sends
-  it anywhere.
+- **Your health data stays on your devices.** Logalyst saves measurements to Apple Health when it has a
+  matching type. Other tape measurements stay in Logalyst on your iPhone.
 - **Your saved foods, recipes, supplies and settings sync through your own iCloud account**, end-to-end encrypted, so
   only your devices can read them. We can't see them.
 - **The only other things that leave your device** are a product barcode number, when you scan a food that
@@ -44,6 +44,17 @@ Health data is read and written only on your iPhone and Apple Watch. Logalyst ne
 anyone else, and never uses it for advertising, marketing or data mining. It is never sold or shared. If you have
 turned on iCloud syncing for Health, Apple handles that under
 [Apple's Privacy Policy](https://www.apple.com/legal/privacy/), not Logalyst.
+
+## Tape measurements and Bluetooth
+
+If you tap **Connect Bluetooth Tape**, Logalyst asks for Bluetooth access to find nearby compatible tapes. It
+connects to the tape you select and reads measurements while you use the screen. You can also type measurements
+without giving Bluetooth access. Logalyst keeps no Bluetooth device identifiers or raw packets after the session.
+
+Only measurements you choose to save are logged. Waist circumference goes to Apple Health with your permission.
+Hip circumference also goes to Health on iOS 27.3 and later. Other measurements, including hips on earlier iOS
+versions, stay in a protected file on your iPhone. Logalyst marks this file for exclusion from backups and
+doesn't sync these entries to iCloud or Apple Watch. Deleting the app removes them.
 
 ## Data stored on your device and in iCloud
 
@@ -156,14 +167,16 @@ them off in **Settings › Privacy & Security › Analytics & Improvements**.
   You can also go to **Settings › Apps › Health › Data Access & Devices › Logalyst**.
 - **Turn off camera access:** go to **Settings › Apps › Logalyst**.
 - **Keep meal photos to your iPhone:** leave **Restaurant or Brand** blank, and nothing about the meal is sent.
-- **Delete entries:** swipe to delete in Logalyst's History tab, or delete them in the Health app.
+- **Turn off Bluetooth access** in **Settings › Privacy & Security › Bluetooth**.
+- **Delete entries** by swiping in History or the list for a body part. You can also delete Health entries in
+  the Health app.
 - **Delete saved foods and recipes:** remove them in Add Food. They're removed from iCloud too.
 - **Delete supplies:** swipe to delete them in the Supplies tab. They're removed from iCloud too.
 - **Stop syncing with iCloud:** go to **Settings › [your name] › iCloud**, tap **See All** under Saved to
   iCloud, and turn off Logalyst.
 - **Remove everything:** deleting Logalyst removes its settings, saved foods, recipes and supplies from your iPhone. To
   remove the copy in iCloud as well, go to **Settings › [your name] › iCloud › Manage Account Storage ›
-  Logalyst** and delete its data. Entries you logged stay in the Health app until you delete them there.
+  Logalyst** and delete its data. Entries saved to Apple Health stay there until you delete them there.
 
 ## Children
 
