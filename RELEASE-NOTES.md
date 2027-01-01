@@ -2,6 +2,22 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (32) — For TestFlight
+
+Everything in 1.1 (31) plus the Supplies tab. `Config/CloudKit-1.2.ckdb` adds `CD_Supply` and `CD_SupplyEntry`. It was
+imported into **Development** on January 1, 2027 and verified by re-export. TestFlight uses **Production**, so deploy
+the schema there before installing this build: besides those two types, the deployment includes
+`CD_Food.CD_millilitersPerServing`, which Production didn't have on that date.
+
+### What to Test
+
+- Add something you use up in Supplies, log uses and a refill, and check the amount left and the costs.
+- Try each way of logging a use: the same amount, a typed amount, weighing the container before and after, and
+  weighing a filled measuring device.
+- After a few days of logging, check that the run-out date looks right and that the refill reminder arrives at 9 AM.
+- With a second iPhone on the same Apple Account, check that supplies and their logs show up on both.
+- On iPhone Duo's inner display, check that the Supplies tab reads well.
+
 ## 1.1 — Unreleased additions after build 26
 
 C6 (food portions by volume) and C7 (missing-nutrition indicators) are implemented in source. The latest signed
