@@ -4,6 +4,10 @@ Drafts of the App Store "What's New" text, newest first. Trim to fit when submit
 
 ## 1.2 (37) — TestFlight
 
+Archived and uploaded to App Store Connect on January 1, 2027 from commit `023c972` using Xcode 27.3 and an
+App Store Connect API key. App Store Connect reports the build as valid and **Ready for Beta Testing** for
+internal testers. The archive and upload log are in `build/testflight-1.2-37/`.
+
 All 327 unit and HealthKit tests, both assistant UI tests and the checks against the on-device model passed on
 iOS 27.0, and the steps question was asked by hand in that simulator after adding steps in Health. Sleep and
 heart rate were only checked for their arithmetic (the simulator has no such data), and iOS 26 and a physical
