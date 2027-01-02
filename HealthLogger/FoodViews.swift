@@ -1324,6 +1324,7 @@ private struct MealAndTimeSection: View {
 struct FoodEditor: View {
     let food: Food?
     let onSave: (Food) -> Void
+    private let review: ((FoodDraft) throws -> Void)?
 
     @Environment(\.modelContext) private var context
     @State private var draft: FoodDraft
@@ -1334,7 +1335,16 @@ struct FoodEditor: View {
     init(food: Food? = nil, draft: FoodDraft? = nil, onSave: @escaping (Food) -> Void) {
         self.food = food
         self.onSave = onSave
+        review = nil
         _draft = State(initialValue: draft ?? food?.draft ?? FoodDraft())
+    }
+
+    /// Reuse the label fields and scanner without saving anything to My Foods or Health.
+    init(reviewing draft: FoodDraft, onPrepare: @escaping (FoodDraft) throws -> Void) {
+        food = nil
+        onSave = { _ in }
+        review = onPrepare
+        _draft = State(initialValue: draft)
     }
 
     var body: some View {
@@ -1413,7 +1423,7 @@ struct FoodEditor: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(food == nil ? "New Food" : "Edit Food")
+        .navigationTitle(review != nil ? "Drink label" : food == nil ? "New Food" : "Edit Food")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $scanningLabel) {
             NavigationStack {
@@ -1428,10 +1438,10 @@ struct FoodEditor: View {
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save).disabled(!draft.isValid)
+                Button(review == nil ? "Save" : "Prepare log", action: save).disabled(!draft.isValid)
             }
         }
-        .alert("Couldn't Save Food", isPresented: .constant(saveError != nil)) {
+        .alert(review == nil ? "Couldn't Save Food" : "Check the label", isPresented: .constant(saveError != nil)) {
             Button("OK") { saveError = nil }
         } message: {
             Text(saveError ?? "")
@@ -1476,6 +1486,11 @@ struct FoodEditor: View {
     }
 
     private func save() {
+        if let review {
+            do { try review(draft) }
+            catch { saveError = error.healthMessage }
+            return
+        }
         let previous = food?.draft
         let saved: Food
         if let food {

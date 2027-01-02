@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// A separate, user-initiated public search. The query is a substring of the current request,
-/// never a model-generated string, a transcript, or a value fetched from Health.
+/// A separate, user-initiated public search. Start from typed terms or a drink lookup
+/// the user tapped. Never send a transcript, model output or a value fetched from Health.
 @Observable
 final class AssistantWebSearch: Identifiable {
     enum State {
@@ -16,11 +16,24 @@ final class AssistantWebSearch: Identifiable {
     private(set) var state = State.review
     private(set) var submitted: String?
     private(set) var reviewedFoods: [URL: AssistantWebFood] = [:]
+    private let originalDrink: AssistantDrink?
+    private let initialQuery: String
+    /// A replacement query must not inherit the previous drink's amount or date.
+    var drink: AssistantDrink? { submitted == initialQuery ? originalDrink : nil }
+    func isReviewing(_ id: UUID) -> Bool {
+        guard id == originalDrink?.id else { return false }
+        switch state {
+        case .review, .loading: return true
+        default: return false
+        }
+    }
     private let search: (String) async throws -> [WebResult]
     private var task: Task<Void, Never>?
 
-    init(query: String, search: @escaping (String) async throws -> [WebResult] = { try await PublicSearch.results(for: $0) }) {
+    init(query: String, drink: AssistantDrink? = nil, search: @escaping (String) async throws -> [WebResult] = { try await PublicSearch.results(for: $0) }) {
         self.query = query
+        initialQuery = query
+        originalDrink = drink
         self.search = search
     }
 
@@ -53,7 +66,7 @@ final class AssistantWebSearch: Identifiable {
                 self?.state = .results(results)
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.state = .failed("Couldn't load search results. Check your connection or open DuckDuckGo.")
+                self?.state = .failed("Couldn't load web search results. Check your connection or open the search in your browser.")
             }
         }
     }
@@ -139,6 +152,10 @@ nonisolated enum PublicSearch {
     @concurrent static func results(for query: String) async throws -> [WebResult] {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "StubNutritionSearch") {
+            if query == "Hard Cider nutrition facts" {
+                return [WebResult(url: URL(string: "https://example.org/cider")!, title: "Test Hard Cider",
+                                  snippet: "Per 1 bottle (12 fl oz): 170 calories, 0 g protein, 20 g carbs and 0 g fat.")]
+            }
             return [WebResult(url: URL(string: "https://example.org/bean-bowl")!, title: "Bean bowl",
                               snippet: "Per 1 bowl: 380 calories, 22 g protein, 55 g carbs, 8 g fat and 440 mg sodium.")]
         }

@@ -35,7 +35,12 @@ nonisolated struct WebNutritionFacts: Equatable, Sendable {
     static func snippet(_ result: WebResult) -> Self {
         var facts = Self(name: plain(result.title, limit: 100))
         let text = String(result.snippet.prefix(500)).lowercased().replacing(#/\s+/#, with: " ")
-        let basis = #/\b(?:per|in|serving size:?|serving of|for)\s+(\d+(?:\.\d+)?\s*(?:g|grams?|ml|oz|cups?|bowls?|slices?|pieces?|servings?|bars?|bottles?|containers?|sandwich(?:es)?))\b/#
+        let basis = #/
+            \b(?:per|in|serving\ssize:?|serving\sof|for)\s+
+            (\d+(?:\.\d+)?\s*(?:g|grams?|ml|oz|(?:us\s|imperial\s)?(?:fl\.?\s*oz|fluid\sounces?)|
+            cups?|bowls?|slices?|pieces?|servings?|bars?|bottles?|cans?|containers?|sandwich(?:es)?)\b
+            (?:\s*\(\d+(?:\.\d+)?\s*(?:fl\.?\s*oz\.?|fluid\sounces?|ml)\))?)
+            /#
         let servings = text.matches(of: basis)
         guard servings.count <= 1 else { return facts }
         if let match = servings.first { facts.serving = String(match.1) }

@@ -30,6 +30,7 @@ struct AssistantWebFood {
 struct AssistantWebNutritionDraft: Identifiable {
     let id = UUID()
     let result: WebResult
+    private(set) var drink: AssistantDrink?
     var name = ""
     var serving = ""
     var servings = "1"
@@ -38,14 +39,16 @@ struct AssistantWebNutritionDraft: Identifiable {
     private(set) var retrieved: Date
     private(set) var fromPage = false
 
-    init(result: WebResult, meal: Meal? = nil, now: Date = .now) {
+    init(result: WebResult, meal: Meal? = nil, now: Date = .now, drink: AssistantDrink? = nil) {
         self.result = result
-        self.meal = meal ?? Meal(at: now)
+        self.drink = drink
+        self.meal = meal ?? drink?.meal ?? Meal(at: now)
         retrieved = now
         let facts = WebNutritionFacts.snippet(result)
         name = facts.name
         serving = facts.serving
-        if ModelRowExtractor.addsUp(facts.nutrients) {
+        applyDrinkServing()
+        if Self.agrees(facts.nutrients, for: name) {
             amounts = facts.nutrients.mapValues(Self.display)
         }
     }
@@ -63,15 +66,37 @@ struct AssistantWebNutritionDraft: Identifiable {
 
     /// Never fill holes in a page's values from a snippet with a possibly different basis.
     mutating func replaceWithPage(_ facts: WebNutritionFacts, now: Date = .now) throws {
-        guard !facts.nutrients.isEmpty, ModelRowExtractor.addsUp(facts.nutrients) else {
+        let pageName = facts.name.isEmpty ? WebNutritionFacts.plain(result.title, limit: 100) : facts.name
+        guard !facts.nutrients.isEmpty, Self.agrees(facts.nutrients, for: pageName) else {
             throw AssistantRequestError("The page’s nutrition values don’t agree. Check the source and enter the values yourself.")
         }
-        name = facts.name.isEmpty ? WebNutritionFacts.plain(result.title, limit: 100) : facts.name
+        name = pageName
         serving = facts.serving
         servings = "1"
+        applyDrinkServing()
         amounts = facts.nutrients.mapValues(Self.display)
         retrieved = now
         fromPage = true
+    }
+
+    /// Alcohol adds energy outside the three macros. Allow a bounded surplus
+    /// on a named alcoholic beverage, never a deficit or a generic food.
+    private static func agrees(_ values: [String: Double], for name: String) -> Bool {
+        if ModelRowExtractor.addsUp(values) { return true }
+        guard AssistantDrink.isAlcoholic(name), let calories = values["dietaryEnergyConsumed"],
+              let fat = values["dietaryFatTotal"], let carbs = values["dietaryCarbohydrates"],
+              let protein = values["dietaryProtein"] else { return false }
+        return (0...200).contains(calories - (9 * fat + 4 * carbs + 4 * protein))
+    }
+
+    private mutating func applyDrinkServing() {
+        guard let drink else { return }
+        guard let count = drink.servings(for: serving), (0.01...50).contains(count) else {
+            // Unmatched units or an absent label need a deliberate serving decision.
+            servings = ""
+            return
+        }
+        servings = Self.display((count * 100).rounded() / 100)
     }
 
     private static func display(_ value: Double) -> String {
@@ -109,7 +134,7 @@ struct AssistantWebNutritionDraft: Identifiable {
             values[key] = value
         }
         guard !values.isEmpty else { throw AssistantRequestError("Enter at least one value from the source.") }
-        guard ModelRowExtractor.addsUp(values) else {
+        guard Self.agrees(values, for: foodName) else {
             throw AssistantRequestError("Calories and macros don’t agree. Check the serving and values.")
         }
         guard PublicSearch.destination(result.url.absoluteString) == result.url, let host = result.url.host(),
