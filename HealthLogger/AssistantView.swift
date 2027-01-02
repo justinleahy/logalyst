@@ -88,7 +88,7 @@ struct AssistantView: View {
                 }
             }
             Text("Tap the lightbulb for examples. Review each change before confirming. The conversation stays on "
-                 + "this iPhone. Only a web search you approve sends search terms to DuckDuckGo. Answers can be wrong. "
+                 + "this iPhone. Web search only sends terms you approve. Answers can be wrong. "
                  + "Logalyst doesn’t give medical advice.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -104,7 +104,7 @@ struct AssistantView: View {
             water = "Log \(option.format(amount)) of water"
         }
         return [water, "How am I doing today?", "What fits my macros today?", "How much water did I drink this week?",
-                "Give me a weekly report", "Search the web"]
+                "Give me a weekly report", "Web search"]
     }
 
     private var composer: some View {
@@ -183,20 +183,26 @@ private struct MessageView: View {
                 }
                 ForEach(message.proposals) { proposal in
                     ProposalCard(proposal: proposal, confirm: { conversation.confirm(proposal) },
-                                 dismiss: { conversation.dismiss(proposal) })
+                                 dismiss: { conversation.dismiss(proposal) },
+                                 adjustCount: message.drink == nil ? nil : { @MainActor @Sendable in conversation.adjustDrinks($0, in: message.id) })
+                }
+                if let drink = message.drink, !message.hasNutrition {
+                    DrinkNutritionCard(drink: drink, messageID: message.id, conversation: conversation)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, textSize.isAccessibilitySize || message.reports.contains { $0.mealIdeas != nil } ? 0 : 40)
+            .padding(.trailing, textSize.isAccessibilitySize || message.drink != nil || message.reports.contains { $0.mealIdeas != nil } ? 0 : 40)
         }
     }
 }
 
 /// Health entries, settings and food drafts all share the same confirmation state.
 private struct ProposalCard: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let proposal: AssistantProposal
     let confirm: () -> Void
     let dismiss: () -> Void
+    let adjustCount: (@MainActor @Sendable (Double) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -209,6 +215,24 @@ private struct ProposalCard: View {
                 Image(systemName: proposal.systemImage).foregroundStyle(.tint)
             }
             .accessibilityElement(children: .combine)
+            if let adjustCount, proposal.state == .pending {
+                switch proposal.entry {
+                case .quantity(_, let value, let unit):
+                    let guidance = Text("Check the standard drink count for this strength.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if textSize.isAccessibilitySize { guidance }
+                    Stepper(value: Binding(get: { value }, set: adjustCount), in: unit.range) {
+                        if !textSize.isAccessibilitySize { guidance }
+                    }
+                    .accessibilityLabel("Standard drinks")
+                    .accessibilityValue(unit.format(value))
+                case .meal(let items, _, _):
+                    if let portion = items.first?.portion {
+                        DrinkNutritionDetails(portion: portion)
+                    }
+                default: EmptyView()
+                }
+            }
             status
         }
         .padding(12)
@@ -375,7 +399,7 @@ private struct WebSearchCard: View {
             if let submitted = search.submitted { Text(submitted).font(.subheadline).bold() }
             switch search.state {
             case .review:
-                Text("DuckDuckGo will receive these words and your IP address. Remove personal details before searching. "
+                Text("Web search shares these terms and your IP address. Remove personal details first. "
                      + "Logalyst won’t attach your chat or Health records.")
                     .font(.footnote).foregroundStyle(.secondary)
                 TextField("Search terms", text: $search.query, axis: .vertical)
@@ -392,7 +416,7 @@ private struct WebSearchCard: View {
                 }
             case .loading:
                 HStack {
-                    ProgressView("Searching DuckDuckGo")
+                    ProgressView("Searching the web")
                     Spacer()
                     Button("Cancel", action: search.cancel)
                 }
@@ -435,7 +459,7 @@ private struct WebSearchCard: View {
         switch search.state {
         case .review: "Review web search"
         case .loading, .failed, .dismissed: "Web search"
-        case .results: "DuckDuckGo results"
+        case .results: "Web search results"
         }
     }
 
@@ -449,7 +473,7 @@ private struct WebSearchCard: View {
     @ViewBuilder private var more: some View {
         if let query = search.submitted {
             Divider()
-            Link("Open DuckDuckGo", destination: PublicSearch.url(query, browser: true))
+            Link("Open in browser", destination: PublicSearch.url(query, browser: true))
             Button("Edit search", action: search.review)
         }
     }

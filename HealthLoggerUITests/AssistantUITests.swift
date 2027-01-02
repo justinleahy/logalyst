@@ -64,6 +64,125 @@ final class AssistantUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ask about what you've logged, or say what to log."].waitForExistence(timeout: 3))
     }
 
+    private func captureDrink(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testBottledDrinkKeepsOneCountAndNeedsSeparateNutritionConfirmation() throws {
+        openAssistant()
+        say("I just had a 12fl oz angry orchard")
+        let count = app.buttons["Log Alcoholic Drinks, 1 drink"]
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        let label = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Choose Angry Orchard Crisp Apple,'")).firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Search"].exists)
+        captureDrink("Brand and portion before variety selection")
+        for answer in ["12 fl oz", "1 bottle"] {
+            say(answer)
+            XCTAssertTrue(label.waitForExistence(timeout: 4))
+            XCTAssertEqual(app.buttons.matching(identifier: "Log Alcoholic Drinks, 1 drink").count, 1)
+            XCTAssertFalse(app.buttons["Log Alcoholic Drinks, 12 drinks"].exists)
+        }
+        label.tap()
+        let food = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Angry Orchard Crisp Apple,'")).firstMatch
+        XCTAssertTrue(food.waitForExistence(timeout: 4))
+        XCTAssertTrue(food.label.contains("12 fl oz") && food.label.contains("180 kcal"))
+        captureDrink("Separate count and nutrition confirmations")
+        for _ in 0..<3 where !count.isHittable { app.swipeDown() }
+        count.tap()
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Logged'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 6))
+        XCTAssertFalse(count.exists)
+        for _ in 0..<3 where !food.isHittable { app.swipeUp() }
+        XCTAssertTrue(food.isHittable)
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Not logged"].waitForExistence(timeout: 4))
+        XCTAssertFalse(food.exists)
+        XCTAssertTrue(saved.exists)
+    }
+
+    func testCiderWebLookupReviewsOnlyProductThenScalesToTheDrink() throws {
+        openAssistant(nutritionSearch: true)
+        say("I had two 12 fl oz bottles of Test Hard Cider for dinner yesterday")
+        let lookup = app.buttons["Look up nutrition"]
+        XCTAssertTrue(lookup.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Search"].exists)
+        lookup.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "Public Search Query").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, "Hard Cider nutrition facts")
+        XCTAssertFalse(app.buttons["Review nutrition"].exists)
+        app.buttons["Search"].tap()
+        let review = app.buttons["Review nutrition"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        review.tap()
+        let servings = app.textFields["Web nutrition Servings"]
+        XCTAssertTrue(servings.waitForExistence(timeout: 4))
+        XCTAssertEqual(servings.value as? String, "2")
+        XCTAssertEqual(app.textFields["Web nutrition One serving"].value as? String, "1 bottle (12 fl oz)")
+        captureDrink("Reviewing two matching cider servings")
+        app.buttons["Prepare log"].tap()
+        let log = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Test Hard Cider,'")).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 4))
+        for value in ["340 kcal", "40 g", "Dinner", "example.org"] { XCTAssertTrue(log.label.contains(value), log.label) }
+        XCTAssertFalse(app.staticTexts["Logged"].exists)
+    }
+
+    func testDrinkLabelWithoutWebSearchCanLogNutritionAlone() throws {
+        openAssistant()
+        say("I had a 12 fl oz test beer")
+        let enter = app.buttons["Enter label"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 5))
+        enter.tap()
+        XCTAssertTrue(app.navigationBars["Drink label"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.textFields["Serving Size"].value as? String, "12 fl oz")
+        let energy = app.textFields["Calories in kcal"]
+        for _ in 0..<3 where !energy.isHittable { app.swipeUp() }
+        energy.tap()
+        energy.typeText("115")
+        app.buttons["Prepare log"].tap()
+        let label = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Test Beer,'")).firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 4))
+        XCTAssertTrue(label.label.contains("115 kcal"))
+        label.tap()
+        XCTAssertTrue(app.staticTexts["Logged"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Log Alcoholic Drinks, 1 drink"].exists)
+        XCTAssertFalse(app.buttons["Search"].exists)
+    }
+
+    func testDrinkNutritionAtLargestTextSize() throws {
+        openAssistant(largeText: true)
+        say("I just had a 12 fl oz Angry Orchard")
+        let lookup = app.buttons["Look up nutrition"]
+        for _ in 0..<6 {
+            if lookup.exists && lookup.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(lookup.isHittable && app.buttons["Enter label"].isHittable)
+        let label = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Choose Angry Orchard Crisp Apple,'")).firstMatch
+        for _ in 0..<5 where !label.isHittable { app.swipeDown() }
+        XCTAssertTrue(label.isHittable)
+        captureDrink("Choose a drink label in large text")
+        label.tap()
+        XCTAssertTrue(label.waitForNonExistence(timeout: 3))
+        let food = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Angry Orchard Crisp Apple,'")).firstMatch
+        for _ in 0..<6 {
+            if food.exists && food.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(food.isHittable)
+        let count = app.buttons["Log Alcoholic Drinks, 1 drink"]
+        for _ in 0..<6 {
+            if count.exists && count.isHittable { break }
+            app.swipeDown()
+        }
+        XCTAssertTrue(count.isHittable)
+        captureDrink("Reviewing the standard drink count in large text")
+    }
+
     func testDinnerQuestionAndFollowUpGiveDifferentIdeasWithoutLogging() throws {
         openAssistant()
         say("What’s a good dinner to complete my nutrition for the day")
@@ -125,7 +244,7 @@ final class AssistantUITests: XCTestCase {
 
     func testWebShortcutCanBeEditedWithoutSubmitting() throws {
         openAssistant()
-        app.buttons["Search the web"].firstMatch.tap()
+        app.buttons["Web search"].firstMatch.tap()
         let field = app.descendants(matching: .any).matching(identifier: "Public Search Query").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 4))
         let search = app.buttons["Search"]
@@ -134,7 +253,7 @@ final class AssistantUITests: XCTestCase {
         field.typeText("rolled oats")
         XCTAssertEqual(field.value as? String, "rolled oats")
         XCTAssertTrue(search.isEnabled)
-        XCTAssertFalse(app.links["Open DuckDuckGo"].exists)
+        XCTAssertFalse(app.links["Open in browser"].exists)
         app.buttons["New Chat"].tap()
         XCTAssertFalse(field.exists)
     }
@@ -147,8 +266,9 @@ final class AssistantUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "USDA oats nutrition")
         let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'IP address'")).firstMatch
         XCTAssertTrue(message.exists)
+        XCTAssertTrue(app.staticTexts["Review web search"].exists)
         XCTAssertTrue(app.buttons["Search"].exists)
-        XCTAssertFalse(app.links["Open DuckDuckGo"].exists)
+        XCTAssertFalse(app.links["Open in browser"].exists)
         app.buttons["Dismiss"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Search dismissed"].waitForExistence(timeout: 3))
         XCTAssertFalse(field.exists)
@@ -394,7 +514,8 @@ final class AssistantUITests: XCTestCase {
         app.buttons["Search"].tap()
         let link = app.descendants(matching: .any).matching(identifier: "Public Search Result").firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 21))
-        XCTAssertTrue(app.links["Open DuckDuckGo"].exists)
+        XCTAssertTrue(app.staticTexts["Web search results"].exists)
+        XCTAssertTrue(app.links["Open in browser"].exists)
         app.buttons["Edit search"].tap()
         let query = app.descendants(matching: .any).matching(identifier: "Public Search Query").firstMatch
         XCTAssertTrue(query.waitForExistence(timeout: 3))

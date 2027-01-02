@@ -8,6 +8,7 @@ struct AssistantPortion {
     let food: AssistantSavedItem?
     let portion: FoodPortion
     var fromWebReview = false
+    var isDrinkLabel = false
 
     func checked(in context: ModelContext) throws -> (() -> Void)? {
         guard let food else { return nil }
@@ -200,7 +201,7 @@ extension AssistantActions {
             try await health.saveFoods(portions, meal: meal, date: date, replacing: proposal.replacing)
             if proposal.replacing == nil {
                 for mark in markLogged { mark() }
-                if markLogged.isEmpty && !items.contains(where: \.fromWebReview) {
+                if markLogged.isEmpty && !items.contains(where: { $0.fromWebReview || $0.isDrinkLabel }) {
                     Food.markLogged(portions, among: (try? context.fetch(FetchDescriptor<Food>())) ?? [])
                 }
                 try? context.save()

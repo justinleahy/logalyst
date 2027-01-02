@@ -58,9 +58,44 @@ struct AssistantRecordTests {
                 try await health.delete(entry)
             case (16, nil) where entry.meal == .dinner && entry.title == "Review test bowl":
                 try await health.delete(entry)
+            case (17, "alcoholicBeverages"):
+                try await health.delete(entry)
+            case (17, nil) where entry.meal == .dinner && entry.title == "Angry Orchard Crisp Apple":
+                try await health.delete(entry)
             default: break
             }
         }
+    }
+
+    @Test func drinkAndFoodHaveIndependentHealthWrites() async throws {
+        await h.send("I just had a 12fl oz Angry Orchard Crisp Apple for dinner at 5:17 PM on \(dayText)")
+        let count = try #require(h.proposals.first { !$0.isMeal })
+        let meal = try #require(h.proposals.first { $0.isMeal })
+        #expect(count.date == meal.date && count.id != meal.id)
+        #expect(try await entries().isEmpty)
+        do {
+            _ = try await h.actions.save(count)
+            let first = try await entries()
+            #expect(first.count == 1 && first.first?.metric?.id == "alcoholicBeverages")
+            let sample = try #require(first.first?.sample as? HKQuantitySample)
+            #expect(sample.quantity.doubleValue(for: .count()) == 1)
+            _ = try await h.actions.save(meal)
+            let both = try await entries()
+            #expect(both.count == 2)
+            #expect(both.filter { $0.metric?.id == "alcoholicBeverages" }.count == 1)
+            let food = try #require(both.first { $0.meal == .dinner }?.food)
+            #expect(food.name == "Angry Orchard Crisp Apple" && food.servings == 1)
+            #expect(food.knownAmount(of: "dietaryEnergyConsumed") == 180)
+            #expect(food.knownAmount(of: "dietaryCarbohydrates") == 22)
+            #expect(food.knownAmount(of: "dietaryFatTotal") == 0 && food.knownAmount(of: "dietaryProtein") == 0)
+            #expect(food.knownAmount(of: "dietaryCaffeine") == nil && food.knownAmount(of: "alcoholicBeverages") == nil)
+            #expect(food.source?.url.host() == "www.cspi.org")
+        } catch {
+            try await clean()
+            throw error
+        }
+        try await clean()
+        #expect(try await entries().isEmpty)
     }
 
     @Test func reviewedWebPortionPreservesSourceAndMissingNutrientsAfterConfirmation() async throws {

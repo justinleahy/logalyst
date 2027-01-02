@@ -132,7 +132,20 @@ extension AssistantActions {
             _ = await todaySummary()
             return true
         }
-        if let command = AssistantCommand.match(text) {
+        let command = AssistantCommand.match(text)
+        // Keep reminders, goals, history and questions about drinks on their own routes.
+        if command == nil || command == .logMeal {
+            do {
+                if let drink = try AssistantDrink.parse(text) {
+                    prepareDrink(drink)
+                    return true
+                }
+            } catch {
+                tell(error.healthMessage)
+                return true
+            }
+        }
+        if let command {
             await perform(command)
             return true
         }

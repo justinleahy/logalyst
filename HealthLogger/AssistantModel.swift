@@ -328,6 +328,8 @@ final class AssistantConversation {
         var proposals: [AssistantProposal] = []
         /// What was read from Health to write it.
         var reports: [AssistantReport] = []
+        var drink: AssistantDrink? { reports.last?.drink }
+        var hasNutrition: Bool { drink?.hasWebCard == true || proposals.contains(where: \.isMeal) }
         var search: AssistantWebSearch?
         var isError = false
     }
@@ -366,7 +368,8 @@ final class AssistantConversation {
         let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Assistant.maxMessageLength))
         guard !text.isEmpty, !isResponding, nutritionReview == nil else { return }
         let previousMeal = messages.last?.reports.last?.mealIdeas?.request
-        let previous = previousMeal == nil ? messages.last(where: { $0.role == .user })?.text : nil
+        let previous = previousMeal == nil && messages.last?.drink == nil && messages.last?.search == nil
+            ? messages.last(where: { $0.role == .user })?.text : nil
         messages.append(Message(role: .user, text: text))
         actions.currentMessage = text
         actions.userText = AssistantLookup.context(for: text, previous: previous)
@@ -401,7 +404,7 @@ final class AssistantConversation {
             return
         }
         let handled: Bool
-        if followUpOnWebFood(text) || reviewPendingCorrection(text) {
+        if followUpOnDrink(text) || followUpOnWebFood(text) || reviewPendingCorrection(text) {
             handled = true
         } else {
             handled = await actions.route(text, following: previousMeal)
@@ -428,8 +431,10 @@ final class AssistantConversation {
         edit(id) { message in
             // Beside a card the words are the app's own. The model sometimes says an entry "has been logged" when
             // it has only been prepared, and misreads totals; it's trusted to choose what to do, not to report it.
-            if message.search != nil {
-                message.text = "Review the search terms before sending them to DuckDuckGo."
+            if message.drink != nil, let report = message.reports.last {
+                message.text = report.summary
+            } else if message.search != nil {
+                message.text = "Review the terms before starting your web search."
             } else if !message.proposals.isEmpty {
                 if message.proposals.allSatisfy({ $0.button == "Log" }) {
                     message.text = message.proposals.count == 1 ? "Here's what I prepared. Tap Log to save it."
@@ -458,6 +463,76 @@ final class AssistantConversation {
         }
     }
 
+    // MARK: Drink review
+
+    /// Move the review forward instead of leaving several live copies. A saved,
+    /// dismissed or in-flight card retains its identity and can never be rearmed.
+    private func followUpOnDrink(_ text: String) -> Bool {
+        guard let old = messages.dropLast(2).indices.last, let drink = messages[old].drink,
+              let current = messages.indices.last else { return false }
+        do {
+            guard let next = try drink.followUp(text) else { return false }
+            let previous = messages[old].proposals
+            actions.prepareDrink(next)
+            for card in previous where card.state != .pending && !card.isFailed {
+                messages[current].proposals.removeAll { $0.isMeal == card.isMeal }
+                messages[current].proposals.append(card)
+            }
+            messages[old].proposals = []
+            messages[old].reports = []
+            messages[old].text = drink.summary
+        } catch { actions.tell(error.healthMessage) }
+        return true
+    }
+
+    func chooseNutrition(_ item: AssistantPortion, in id: Message.ID) {
+        guard !isResponding else { return }
+        edit(id) { message in
+            guard let drink = message.drink, !message.hasNutrition,
+                  let option = drink.choices.first(where: { $0.portion.id == item.portion.id }),
+                  let index = message.reports.indices.last else { return }
+            message.reports[index].drink?.selection = option
+            message.proposals.append(drink.mealProposal(option))
+        }
+    }
+
+    func prepareLabel(_ draft: FoodDraft, in id: Message.ID) throws {
+        guard !isResponding, let message = messages.first(where: { $0.id == id }), !message.hasNutrition,
+              let drink = message.drink, draft.isValid,
+              draft.nutrients.allSatisfy({ NutrientBounds.isWithinCeiling(perServing: $0.value, of: $0.key) }) else {
+            throw AssistantRequestError("Check the name and values on the label.")
+        }
+        let portion = FoodPortion(name: draft.name, brand: draft.brand, servingSize: draft.servingSize,
+                                  nutrients: draft.nutrients, millilitersPerServing: draft.millilitersPerServing)
+        guard let item = drink.scaled(AssistantPortion(food: nil, portion: portion)) else {
+            throw AssistantRequestError("Enter nutrition per \(drink.labelDraft.servingSize) or use the same volume unit as your drink.")
+        }
+        edit(id) { message in
+            if let index = message.reports.indices.last { message.reports[index].drink?.selection = item }
+            message.proposals.append(drink.mealProposal(item))
+        }
+    }
+
+    func adjustDrinks(_ value: Double, in id: Message.ID) {
+        guard !isResponding else { return }
+        edit(id) { message in
+            guard message.drink != nil, let report = message.reports.indices.last,
+                  let index = message.proposals.firstIndex(where: { !$0.isMeal && $0.state == .pending }),
+                  case .quantity(let metric, _, let unit) = message.proposals[index].entry,
+                  metric.id == "alcoholicBeverages", unit.range.contains(value), let count = Int(exactly: value) else { return }
+            message.reports[report].drink?.standardDrinks = count
+            message.proposals[index].entry = .quantity(metric, value: value, option: unit)
+        }
+    }
+
+    func searchNutrition(in id: Message.ID) {
+        guard !isResponding, nutritionReview == nil, let message = messages.first(where: { $0.id == id }),
+              let drink = message.drink, !message.hasNutrition else { return }
+        if let active = messages.last?.search, active.isReviewing(drink.id) { return }
+        let search = AssistantWebSearch(query: drink.searchTerms, drink: drink)
+        messages.append(Message(role: .assistant, text: "", search: search))
+    }
+
     // MARK: Nutrition from approved searches
 
     /// The active results are the source of truth. Editing a search or starting over removes
@@ -474,7 +549,7 @@ final class AssistantConversation {
         if let food = search.reviewedFoods[result.url] {
             nutritionReview = AssistantWebNutritionDraft(reviewed: food, meal: meal)
         } else {
-            nutritionReview = AssistantWebNutritionDraft(result: result, meal: meal)
+            nutritionReview = AssistantWebNutritionDraft(result: result, meal: meal, drink: search.drink)
         }
     }
 
@@ -497,9 +572,16 @@ final class AssistantConversation {
             guard !hasPendingLog(for: food) else {
                 throw AssistantRequestError("This portion already has a Log card. Review or dismiss that card first.")
             }
+            if let drink = draft.drink {
+                guard let index = messages.firstIndex(where: { $0.drink?.id == drink.id }),
+                      !messages[index].hasNutrition, let report = messages[index].reports.indices.last else {
+                    throw AssistantRequestError("This drink already has a nutrition card. Review it in the conversation.")
+                }
+                messages[index].reports[report].drink?.hasWebCard = true
+            }
             search.updateIfIncluded(food)
             nutritionReview = nil
-            appendFoodProposal(food)
+            appendFoodProposal(food, date: draft.drink?.date)
         }
     }
 
@@ -521,9 +603,11 @@ final class AssistantConversation {
         appendFoodProposal(food)
     }
 
-    private func appendFoodProposal(_ food: AssistantWebFood) {
+    private func appendFoodProposal(_ food: AssistantWebFood, date: Date? = nil) {
+        var proposal = food.proposal
+        proposal.date = date
         messages.append(Message(role: .assistant, text: "Check the serving, source and totals. Tap Log to save to Health.",
-                                proposals: [food.proposal]))
+                                proposals: [proposal]))
     }
 
     /// An ordinal can open a review only for the search immediately above it. Never use a
@@ -680,6 +764,10 @@ final class AssistantConversation {
 }
 
 extension AssistantProposal {
+    var isMeal: Bool {
+        if case .meal = entry { true } else { false }
+    }
+
     var isFailed: Bool {
         if case .failed = state { true } else { false }
     }

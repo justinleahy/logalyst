@@ -233,6 +233,13 @@ iPhones that have used Logalyst before go straight to the app.
     needs a saved serving weight. Volume needs a saved serving volume. “For breakfast I had oatmeal, yogurt
     and two eggs” prepares the whole list together from saved foods or recipes. An ambiguous or unknown
     ingredient stops the request. “Repeat yesterday's breakfast” uses that day's logged portions.
+  - **Review a drink and its nutrition.** Try “I just had a 12 fl oz Angry Orchard”. Check the standard
+    drink count against the size and strength. Short answers like “12 fl oz” and “1 bottle” update the
+    same review. For nutrition, check a matching saved food, choose the
+    [Crisp Apple package label](https://www.cspi.org/sites/default/files/2026-03/marchapril2026.pdf#page=8)
+    if it matches, or tap **Enter label** to scan or type the values. **Look up nutrition** opens a web
+    search for review. The drink count and nutrition have separate **Log** buttons. You can save either,
+    both or neither. The count goes to Alcoholic Drinks and the food contributes to your daily macros.
   - **Find and correct logs.** Try “When did I last take my inhaler?”, “Change my last water entry to 16 oz”
     or “Undo my last log”. Only Logalyst's own saved entries can be changed. A correction uses the same
     replacement and recovery process as History. When more than one entry matches, specify the latest or use
@@ -262,8 +269,8 @@ iPhones that have used Logalyst before go straight to the app.
     “Remind me if I haven't logged water in three hours”, “Disable my weekend weight reminders”, “Save a shake
     with 200 calories and 30 g protein”, “Save today's breakfast as a recipe” or “When will I run out of
     coffee pods?” Supply estimates use the same history and forecasts as Supplies.
-  - **Search the web.** Choose **Search the web** or type “Search the web for USDA oats nutrition”. Review
-    or edit the terms and tap **Search** to send them to DuckDuckGo. The app attaches no chat history, saved
+  - **Web search.** Choose **Web search** or type “Search the web for USDA oats nutrition”. Review
+    or edit the terms and tap **Search** to start the web search. The app attaches no chat history, saved
     foods or Health records. The [privacy policy](PRIVACY.md#optional-web-search) describes the request.
     Results show up to five HTTPS links with snippets. If the results page can't be read, open the same query
     in your browser or edit it and try again. Result text is never sent to the model.
@@ -447,6 +454,8 @@ to prepare changes, saved foods, date math, partial data, approved search and re
 uses a fixed public query only when `TEST_RUNNER_LIVE_ASSISTANT_SEARCH=1` is set. `AssistantRecordTests`
 uses a previously empty day in the simulator's Health store and removes its test records. The assistant UI
 suite also exercises the extra Health permissions, setting review, correction, undo and search dismissal.
+`AssistantDrinkTests` covers serving sizes, saved and reviewed labels, follow-ups, independent drink and food
+confirmations, plus the search terms shown for approval.
 
 `testComposeAMealWherePhotoOfMealIsUnavailable` is for an iOS 18–26 simulator, where Photo of Meal is hidden;
 it's skipped on iOS 27.

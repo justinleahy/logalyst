@@ -36,6 +36,11 @@ struct WebNutritionReview: View {
                          : "Check the serving and values against the source. A snippet can be incomplete or out of date.")
                 }
                 Section("Portion") {
+                    if let drink = draft.drink {
+                        Text("Your drink · \(drink.summary)").font(.subheadline)
+                        Text("Check the variety and how many label servings you had. Alcohol can add calories beyond the macros.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     field("Food", prompt: "Food name", text: $draft.name)
                     field("One serving", prompt: "e.g. 1 bowl", text: $draft.serving)
                     field("Servings", prompt: "Count", text: $draft.servings).keyboardType(.decimalPad)

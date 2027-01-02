@@ -16,7 +16,7 @@ your data on your devices. This policy explains what the app accesses, where tha
 - **Online lookups are optional.** An unsaved product's barcode goes to Open Food Facts when you scan
   or type it. If you ask to use a brand's published nutrition for a photo, Logalyst sends the brand name to
   Apple Maps to find its website, then reads that site. Your photos stay on your iPhone.
-- **Web search in Ask Logalyst** sends only the search terms you review and approve to DuckDuckGo,
+- **Web search in Ask Logalyst** sends only the search terms you review and approve,
   along with standard request information. You can also approve a separate request to read nutrition
   from a result's website. Logalyst doesn't attach your conversation or records to either request.
 
@@ -119,10 +119,15 @@ one. Changes you've confirmed remain in the places described above.
 Meal suggestions compare today's recorded nutrition with your goals on your iPhone. The built-in meals
 and their estimated nutrients are part of the app. Asking for a meal idea doesn't trigger a search.
 
+The drink count and nutrition are separate entries. Each needs its own **Log** confirmation. Choosing
+a built-in label or entering one on your iPhone doesn't start a web search. A label you enter in chat
+isn't added to My Foods. If you log a built-in label, its source is saved with the food in Health.
+
 ### Optional web search
 
-If you ask to search the web, Logalyst shows you an editable search box. No search request is made until you
-tap **Search**. Everything in that box will be sent, including any personal details you leave in it. You can
+If you ask to search the web or tap **Look up nutrition** on a drink, Logalyst shows an editable search box.
+A drink lookup suggests the product or drink type and “nutrition facts”. No request is made until you tap
+**Search**. Everything in that box will be sent, including any personal details you leave in it. You can
 remove those details or tap **Dismiss** to send nothing.
 
 The request goes directly to DuckDuckGo. It receives the approved terms, your IP address and standard
@@ -147,7 +152,7 @@ nutrients and source details to Health. The source includes the website, the pag
 parameters or fragments, the serving description and when the values were retrieved. Closing the chat
 doesn't remove an entry you've saved.
 
-If you open a result or choose **Open DuckDuckGo**, your browser loads that page. Your browser settings and
+If you open a result or choose **Open in browser**, your browser loads that page. Your browser settings and
 the site's own privacy policy apply. Closing the chat doesn't clear browser history or retract requests
 already sent.
 

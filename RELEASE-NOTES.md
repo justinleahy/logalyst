@@ -2,6 +2,23 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (40) — Internal TestFlight
+
+- Ask Logalyst recognizes drinks like “I just had a 12fl oz Angry Orchard”. You can adjust the standard
+  drink count and confirm nutrition separately. Short replies like “12 fl oz” or “1 bottle” keep the
+  drink and its size together.
+- Check a saved food or choose the Crisp Apple label if it matches your bottle. You can also enter or
+  scan a label, or look up nutrition through **Web search**. Review the search terms before sending.
+
+### What to Test
+
+- Try the drink example, then reply “12 fl oz” and “1 bottle”. Check that only one count is pending.
+  Choose Crisp Apple to see its separate nutrition card. Log one entry and dismiss the other.
+- Try “I had two 12 fl oz bottles of hard cider”. Tap **Look up nutrition**, check the variety and
+  serving, and confirm the serving count before preparing a log. Try **Enter label** offline.
+- Tap **Web search** in a new chat. Check the terms, dismiss the search, then try a public query and
+  choose **Open in browser**.
+
 ## 1.2 (39) — TestFlight
 
 - Ask Logalyst “What’s a good dinner to complete my nutrition for the day?” or tap **What fits my macros

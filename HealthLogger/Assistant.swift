@@ -222,6 +222,7 @@ struct AssistantReport: Identifiable {
     var footnote: String?
     var mealIdeas: AssistantMealIdeas?
     var reviewedFood: AssistantWebFood?
+    var drink: AssistantDrink?
 
     /// Something to tell the user in the app's own words, without a card: that nothing is recorded, or that
     /// something can't be read.
