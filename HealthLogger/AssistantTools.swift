@@ -7,7 +7,7 @@ nonisolated enum AssistantCommand: String, CaseIterable, Sendable {
     case repeatMeal, searchEntries, comparePeriods, goalProgress, lookupFood, nutrientBreakdown
     case editEntry, undoEntry, createReminder, manageReminders, setGoal, createFood, createRecipe
     case managePresets, supplyStatus, compareMetrics, goalConsistency, symptomPatterns, personalRecords
-    case weeklyReport, logMeal, webSearch
+    case weeklyReport, logMeal, suggestMeal, webSearch
 
     enum Group: String, CaseIterable, Sendable {
         case entries = "Entries", nutrition = "Food & meals", reports = "Reports"
@@ -32,7 +32,7 @@ nonisolated enum AssistantCommand: String, CaseIterable, Sendable {
     var group: Group {
         switch self {
         case .searchEntries, .editEntry, .undoEntry: .entries
-        case .logMeal, .repeatMeal, .lookupFood, .createFood, .createRecipe, .nutrientBreakdown: .nutrition
+        case .logMeal, .repeatMeal, .lookupFood, .createFood, .createRecipe, .nutrientBreakdown, .suggestMeal: .nutrition
         case .comparePeriods, .compareMetrics, .symptomPatterns, .personalRecords, .weeklyReport, .goalConsistency: .reports
         case .createReminder, .manageReminders, .managePresets, .setGoal, .goalProgress: .options
         case .supplyStatus, .webSearch: .other
@@ -54,6 +54,7 @@ nonisolated enum AssistantCommand: String, CaseIterable, Sendable {
         case .comparePeriods: "Compare one metric over two periods"
         case .goalProgress: "Check today's progress and remaining amount"
         case .lookupFood: "Look up nutrition for a saved food or recipe"
+        case .suggestMeal: "Show meal or snack options based on today's recorded macros and goals"
         case .nutrientBreakdown: "Rank logged sources of a nutrient"
         case .editEntry: "Prepare a correction to a logged entry"
         case .undoEntry: "Review a single entry for deletion"
@@ -81,6 +82,7 @@ nonisolated enum AssistantCommand: String, CaseIterable, Sendable {
         case .comparePeriods: "How does my sleep this week compare to last week?"
         case .goalProgress: "How much more protein do I need to reach my goal?"
         case .lookupFood: "How many calories are in two servings of my oatmeal?"
+        case .suggestMeal: "What’s a good dinner to fit my remaining macros?"
         case .nutrientBreakdown: "Where did most of my sodium come from today?"
         case .editEntry: "Change my last water entry to 16 oz"
         case .undoEntry: "Undo my last log"
@@ -105,7 +107,7 @@ nonisolated enum AssistantCommand: String, CaseIterable, Sendable {
     static func candidates(for text: String) -> [Self] {
         let lower = text.lowercased()
         let group: Group
-        if lower.contains(#/\b(?:food|eat|ate|servings?|recipe|meals?|breakfast|lunch|dinner|snack|nutrition)\b/#) {
+        if lower.contains(#/\b(?:food|eat|ate|servings?|recipes?|meals?|breakfast|lunch|dinner|supper|snacks?|nutrition|macros?|macronutrients?)\b/#) {
             group = .nutrition
         } else if lower.contains(#/\b(?:goals?|limits?|target|remind|reminders?|presets?|notifications?)\b/#) {
             group = .options
@@ -153,6 +155,12 @@ extension AssistantActions {
             case .comparePeriods: try await comparePeriods(text)
             case .goalProgress: try await goalProgress(text)
             case .lookupFood: try lookupFood(text)
+            case .suggestMeal:
+                guard AssistantCommand.match(text) == command else {
+                    return tell("Ask for a meal or snack idea, or ask what fits your macros today.")
+                }
+                if let limitation = AssistantMealRequest.limitation(text) { return tell(limitation) }
+                await suggestMeal(AssistantMealRequest(text))
             case .nutrientBreakdown: try await nutrientBreakdown(text)
             case .editEntry: try await editEntry(text)
             case .undoEntry: try await undoEntry(text)

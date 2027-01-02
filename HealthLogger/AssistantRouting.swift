@@ -18,6 +18,13 @@ extension AssistantCommand {
         if has("supplies", "supply", "refill", "refills") || text.contains("run out") || text.contains("left in stock") {
             return .supplyStatus
         }
+        if AssistantMealRequest.recognizes(text) { return .suggestMeal }
+        if has("macros", "macronutrients"), !has("week", "month", "compare", "set", "change", "update", "yesterday") {
+            if text.contains(#/\b(?:macros|macronutrients)\s+(?:in|for)\s+(?!today\b|(?:the |this )?day\b)/#) {
+                return .lookupFood
+            }
+            return .goalProgress
+        }
         if has("goal", "goals", "target", "targets", "limit", "limits") {
             if has("set", "update", "change", "raise", "lower", "increase", "decrease") { return .setGoal }
             if has("consistency", "consistent", "days", "often", "streak", "times") { return .goalConsistency }
@@ -52,7 +59,7 @@ extension AssistantCommand {
             || (has("find", "search") && (text.contains("my history") || text.contains("my logged")))
             || text.contains("when did") || text.contains("what did i eat") || text.contains("what did i log") || text.contains("last time")
             || text.contains("last take") || text.contains("last used") || text.contains("when was") { return .searchEntries }
-        if has("lookup") || text.contains("look up") || text.contains("nutrition for")
+        if has("lookup") || text.contains("look up") || text.contains(#/\bnutrition for (?!today\b|the day\b|this day\b)/#)
             || text.contains(#/\b(?:calories?|protein|sodium|carbs?|fiber|fat|sugar|caffeine)\s+(?:(?:are|is) )?in\b/#)
             || (AssistantLookup.isQuestion(text) && has("serving", "servings", "recipe")) { return .lookupFood }
         if !AssistantLookup.isQuestion(text) {
@@ -101,13 +108,14 @@ extension AssistantLookup {
 extension AssistantActions {
     /// Handle well-defined inputs first. Apple's model sometimes answers that it has prepared a
     /// card without calling a tool. For any other phrasing it still chooses from a focused menu.
-    func route(_ text: String) async -> Bool {
+    func route(_ text: String, following previousMeal: AssistantMealRequest? = nil) async -> Bool {
         let lower = text.lowercased().replacingOccurrences(of: "’", with: "'")
         if AssistantWebSearch.requestedQuery(text) != nil {
             await perform(.webSearch)
             return true
         }
-        if lower.contains(#/\b(?:diagnose|diagnosis|treatment|medical advice|is .* normal|is .* dangerous|should i take|should i eat)\b/#) {
+        if lower.contains(#/\b(?:diagnose|diagnosis|treatment|medical advice|is .* normal|is .* dangerous|should i take)\b/#)
+            || (lower.contains("should i eat") && !AssistantMealRequest.recognizes(lower)) {
             tell("I can show what's recorded. Please ask a health professional for medical advice.")
             return true
         }
@@ -115,12 +123,21 @@ extension AssistantActions {
             tell("I haven't prepared any changes.")
             return true
         }
+        if let continuation = previousMeal?.followUp(text) {
+            await suggestMeal(continuation)
+            return true
+        }
+        if lower.contains(#/\bnutrition for (?:the day|this day|today)\b/#), !AssistantMealRequest.recognizes(lower),
+           AssistantLookup.isQuestion(text) {
+            _ = await todaySummary()
+            return true
+        }
         if let command = AssistantCommand.match(text) {
             await perform(command)
             return true
         }
         if lower.contains("what can you do") || lower == "help" {
-            tell("I can prepare logs, meals and settings, find entries, compare recorded data and review a web search. Tap Examples to try a request.")
+            tell("I can suggest meals based on your macros, prepare logs and settings, find entries, compare recorded data and review a web search. Tap Examples to try a request.")
             return true
         }
         if AssistantLookup.isQuestion(text) || lower.contains(#/\b(?:history|trend|trending|recently)\b/#) {

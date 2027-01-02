@@ -56,9 +56,43 @@ struct AssistantRecordTests {
                 try await health.delete(entry)
             case (9, nil) where entry.meal == .breakfast && ["Oatmeal", "Yogurt"].contains(entry.title):
                 try await health.delete(entry)
+            case (16, nil) where entry.meal == .dinner && entry.title == "Review test bowl":
+                try await health.delete(entry)
             default: break
             }
         }
+    }
+
+    @Test func reviewedWebPortionPreservesSourceAndMissingNutrientsAfterConfirmation() async throws {
+        let saved = h.food("Review test bowl", calories: 190)
+        let result = WebResult(url: URL(string: "https://example.org/bowl?q=private#section")!,
+                               title: "Review test bowl", snippet: "Per 1 bowl: 190 calories, 10 g protein and 0 mg sodium.")
+        var draft = AssistantWebNutritionDraft(result: result, meal: .dinner)
+        draft.servings = "1.5"
+        let reviewed = try draft.checked()
+        var card = reviewed.proposal
+        card.date = Calendar.current.date(bySettingHour: 16, minute: 17, second: 0, of: day)
+        #expect(try await entries().isEmpty)
+        #expect(card.detail.contains("285 kcal") && card.detail.contains("15 g") && card.detail.contains("0 mg"))
+        do {
+            _ = try await h.actions.save(card)
+            let recorded = try await entries()
+            #expect(recorded.count == 1 && recorded.first?.meal == .dinner)
+            let portion = try #require(recorded.first?.food)
+            #expect(portion.servings == 1.5 && portion.servingSize == "1 bowl")
+            #expect(portion.knownAmount(of: "dietaryEnergyConsumed") == 285)
+            #expect(portion.knownAmount(of: "dietaryProtein") == 15)
+            #expect(portion.knownAmount(of: "dietaryCarbohydrates") == nil)
+            #expect(portion.knownAmount(of: "dietarySodium") == 0)
+            #expect(portion.source?.url.absoluteString == "https://example.org/bowl")
+            #expect(portion.source?.provider == "example.org" && portion.source?.servingBasis == "1 bowl")
+            #expect(saved.lastLogged == nil)
+        } catch {
+            try await clean()
+            throw error
+        }
+        try await clean()
+        #expect(try await entries().isEmpty)
     }
 
     @Test func editSearchAndDeleteASpecificEntry() async throws {

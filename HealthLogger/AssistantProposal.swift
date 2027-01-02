@@ -7,6 +7,7 @@ import SwiftData
 struct AssistantPortion {
     let food: AssistantSavedItem?
     let portion: FoodPortion
+    var fromWebReview = false
 
     func checked(in context: ModelContext) throws -> (() -> Void)? {
         guard let food else { return nil }
@@ -72,6 +73,13 @@ struct AssistantProposal: Identifiable {
             let origin = source.map { " · Repeating \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""
             let foods = items.map { item in
                 let portion = item.portion
+                if item.fromWebReview, let source = portion.source {
+                    let totals = FoodNutrient.metrics.compactMap { metric -> String? in
+                        guard let amount = portion.knownAmount(of: metric.id), let unit = metric.unitOptions.first else { return nil }
+                        return "\(metric.name) \(AssistantWebFood.format(amount, in: unit))"
+                    }
+                    return "\(portion.amountText) · \(source.provider)\n" + totals.joined(separator: " · ")
+                }
                 let name = items.count > 1 ? "\(portion.name) · " : ""
                 return "\(name)\(portion.amountText) · \(portion.calorieSummary)"
             }.joined(separator: "\n")
@@ -192,7 +200,7 @@ extension AssistantActions {
             try await health.saveFoods(portions, meal: meal, date: date, replacing: proposal.replacing)
             if proposal.replacing == nil {
                 for mark in markLogged { mark() }
-                if markLogged.isEmpty {
+                if markLogged.isEmpty && !items.contains(where: \.fromWebReview) {
                     Food.markLogged(portions, among: (try? context.fetch(FetchDescriptor<Food>())) ?? [])
                 }
                 try? context.save()

@@ -3,7 +3,7 @@ import FoundationModels
 import Observation
 
 /// The assistant users talk to: Apple Intelligence's on-device model, given the actions in `AssistantActions` as
-/// tools. Only a separately approved public search sends a query off the phone.
+/// tools. Public searches and reading a result page each need explicit approval.
 enum Assistant {
     /// Whether this iPhone can run it: iOS 26 or later, with Apple Intelligence turned on and ready.
     static var isAvailable: Bool {
@@ -51,6 +51,9 @@ enum Assistant {
         or how many this week, or how something is trending, always use a tool to read it first and answer only \
         from the result. That includes what Apple Health records by itself, like steps, heart rate and sleep. \
         Never make up a number.
+
+        For meal ideas based on today's nutrition, use a tool to compare options with the user's goals. \
+        Never treat a request for an idea as a food to look up or log.
 
         You are not a doctor. Do not diagnose, say whether a reading is good or bad, or give medical advice. For \
         that, suggest a health professional.
@@ -331,6 +334,7 @@ final class AssistantConversation {
 
     private(set) var messages: [Message] = []
     private(set) var isResponding = false
+    var nutritionReview: AssistantWebNutritionDraft?
     private let actions: AssistantActions
     private let responder: (any AssistantResponder)?
     private var task: Task<Void, Never>?
@@ -355,12 +359,14 @@ final class AssistantConversation {
             guard !Task.isCancelled, let self, let last = messages.indices.last, messages[last].role == .assistant else { return }
             messages[last].search = search
         }
+        actions.reviewedWebFoods = { [weak self] in self?.reviewedFoods ?? [] }
     }
 
     func send(_ text: String) {
         let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Assistant.maxMessageLength))
-        guard !text.isEmpty, !isResponding else { return }
-        let previous = messages.last(where: { $0.role == .user })?.text
+        guard !text.isEmpty, !isResponding, nutritionReview == nil else { return }
+        let previousMeal = messages.last?.reports.last?.mealIdeas?.request
+        let previous = previousMeal == nil ? messages.last(where: { $0.role == .user })?.text : nil
         messages.append(Message(role: .user, text: text))
         actions.currentMessage = text
         actions.userText = AssistantLookup.context(for: text, previous: previous)
@@ -369,7 +375,7 @@ final class AssistantConversation {
         let token = generation
         task = Task {
             guard token == generation else { return }
-            await respond(to: text)
+            await respond(to: text, previousMeal: previousMeal)
             if token == generation { isResponding = false }
         }
     }
@@ -379,6 +385,7 @@ final class AssistantConversation {
         generation = UUID()
         task?.cancel()
         task = nil
+        nutritionReview = nil
         for message in messages { message.search?.cancel() }
         actions.userText = nil
         actions.currentMessage = nil
@@ -387,17 +394,17 @@ final class AssistantConversation {
         isResponding = false
     }
 
-    private func respond(to text: String) async {
+    private func respond(to text: String, previousMeal: AssistantMealRequest?) async {
         let id = messages[messages.count - 1].id
         guard let responder else {
             edit(id) { $0.text = "Apple Intelligence isn't available right now. Check that it's turned on in Settings." }
             return
         }
         let handled: Bool
-        if reviewPendingCorrection(text) {
+        if followUpOnWebFood(text) || reviewPendingCorrection(text) {
             handled = true
         } else {
-            handled = await actions.route(text)
+            handled = await actions.route(text, following: previousMeal)
         }
         for attempt in 0..<2 where !handled {
             do {
@@ -449,6 +456,141 @@ final class AssistantConversation {
                 message.isError = true
             }
         }
+    }
+
+    // MARK: Nutrition from approved searches
+
+    /// The active results are the source of truth. Editing a search or starting over removes
+    /// its suggestions. Never pass titles, snippets or the user's corrections to the model.
+    var reviewedFoods: [AssistantWebFood] {
+        var seen = Set<URL>()
+        return messages.reversed().compactMap(\.search).flatMap { search in
+            search.results.compactMap { search.reviewedFoods[$0.url] }
+        }.filter { seen.insert($0.result.url).inserted }
+    }
+
+    func reviewNutrition(_ result: WebResult, meal: Meal? = nil) {
+        guard let search = messages.compactMap(\.search).last(where: { $0.results.contains(result) }) else { return }
+        if let food = search.reviewedFoods[result.url] {
+            nutritionReview = AssistantWebNutritionDraft(reviewed: food, meal: meal)
+        } else {
+            nutritionReview = AssistantWebNutritionDraft(result: result, meal: meal)
+        }
+    }
+
+    enum NutritionAction { case recommend, prepare }
+
+    func finishReview(_ draft: AssistantWebNutritionDraft, action: NutritionAction) throws {
+        guard !isResponding, draft.id == nutritionReview?.id,
+              let search = messages.compactMap(\.search).last(where: { $0.results.contains(draft.result) }) else {
+            throw AssistantRequestError("This search has changed. Choose a result again.")
+        }
+        let food = try draft.checked()
+        switch action {
+        case .recommend:
+            guard search.include(food) else {
+                throw AssistantRequestError("Check the serving, calories, protein, carbs and total fat before comparing.")
+            }
+            nutritionReview = nil
+            send("Compare my reviewed web foods with today’s macros")
+        case .prepare:
+            guard !hasPendingLog(for: food) else {
+                throw AssistantRequestError("This portion already has a Log card. Review or dismiss that card first.")
+            }
+            search.updateIfIncluded(food)
+            nutritionReview = nil
+            appendFoodProposal(food)
+        }
+    }
+
+    func hasPendingLog(for food: AssistantWebFood) -> Bool {
+        messages.lazy.flatMap(\.proposals).contains { proposal in
+            guard proposal.state == .pending || proposal.state == .saving || proposal.isFailed,
+                  case .meal(let items, let meal, _) = proposal.entry, meal == food.meal,
+                  let item = items.first, item.fromWebReview else { return false }
+            let portion = item.portion
+            return portion.source?.url == food.portion.source?.url && portion.name == food.portion.name
+                && portion.servingSize == food.portion.servingSize && portion.servings == food.portion.servings
+                && portion.nutrients == food.portion.nutrients
+        }
+    }
+
+    func prepareReviewedFood(_ food: AssistantWebFood) {
+        guard !isResponding, !hasPendingLog(for: food),
+              reviewedFoods.contains(where: { $0.portion.id == food.portion.id }) else { return }
+        appendFoodProposal(food)
+    }
+
+    private func appendFoodProposal(_ food: AssistantWebFood) {
+        messages.append(Message(role: .assistant, text: "Check the serving, source and totals. Tap Log to save to Health.",
+                                proposals: [food.proposal]))
+    }
+
+    /// An ordinal can open a review only for the search immediately above it. Never use a
+    /// number from a different turn, or attempt to interpret an instruction from a result.
+    private func followUpOnWebFood(_ text: String) -> Bool {
+        guard let previous = messages.dropLast(2).last else { return false }
+        let input = text.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .punctuationCharacters)
+        let positions = ["first", "second", "third", "fourth", "fifth"]
+        if let report = previous.reports.last, followUpOnReviewedPortion(input, report: report) {
+            return true
+        }
+        guard let search = previous.search, !search.results.isEmpty else { return false }
+        let position: Int
+        if let match = input.wholeMatch(of: #/(?:please )?(?:review|use|log|show|compare) (?:(?:the )?(?:nutrition|macros) (?:for|from|in) )?(?:the )?(?:result )?#?([1-5]|first|second|third|fourth|fifth)(?: one| result)?(?: for (?:breakfast|lunch|dinner|snack))?/#) {
+            position = positions.firstIndex(of: String(match.1)) ?? (Int(match.1) ?? 0) - 1
+        } else if search.reviewedFoods.isEmpty, AssistantWebSearch.requestedQuery(text) == nil,
+                  AssistantMealRequest(input).reviewedOnly, AssistantMealRequest.limitation(input) == nil,
+                  !AssistantLookup.refusesChange(text) {
+            guard search.results.count == 1 else {
+                actions.tell("Tap Review nutrition under each result you want to compare, then choose Use for ideas.")
+                return true
+            }
+            position = 0
+        } else { return false }
+        guard search.results.indices.contains(position) else {
+            actions.tell("Choose one of the results shown above.")
+            return true
+        }
+        actions.tell("Check the serving and nutrition before using this result.")
+        reviewNutrition(search.results[position], meal: AssistantActions.meal(in: input))
+        return true
+    }
+
+    /// Resolve "that" only when there is one choice. An ordinal refers to the order shown
+    /// in the comparison, which can differ from the original search ranking.
+    private func followUpOnReviewedPortion(_ input: String, report: AssistantReport) -> Bool {
+        let choices = report.mealIdeas?.options.map(\.reviewed) ?? [report.reviewedFood]
+        guard choices.contains(where: { $0 != nil }) else { return false }
+        let log = input.wholeMatch(of: #/(?:please )?log (?:that|it|this|that one|this one|(?:the )?(first|second|third|[1-3])(?: option| one)?)(?: for (?:breakfast|lunch|dinner|snack))?/#)
+        let question = input.wholeMatch(of: #/
+            (?:how\s(?:much|many)\s|what(?:'s|\sis|\sare)\s(?:the\s)?|show\s(?:me\s)?(?:the\s)?)?
+            (?:macros|nutrition|calories|protein|carbs|carbohydrates|(?:total\s|saturated\s)?fat|sodium|sugar|fiber|cholesterol|caffeine)\s
+            (?:
+                (?:(?:is|are)\s)?(?:in|for)\s(?:that|it|this|that\sone|this\sone|(?:the\s)?(first|second|third|[1-3])(?:\soption|\sone)?)
+                |does\s(?:that|it|this)\s(?:have|contain)
+            )
+            /#)
+        guard log != nil || question != nil else { return false }
+        let selected = (log?.1 ?? question?.1).map(String.init)
+        let index = selected.map { ["first", "second", "third"].firstIndex(of: $0) ?? (Int($0) ?? 0) - 1 }
+            ?? (choices.count == 1 ? 0 : -1)
+        guard choices.indices.contains(index), let food = choices[index],
+              reviewedFoods.contains(where: { $0.portion.id == food.portion.id }) else {
+            actions.tell("Choose a reviewed web food by its position in the comparison, or name the food and portion.")
+            return true
+        }
+        if question != nil {
+            actions.showNutrition(food.portion, for: input, reviewed: food)
+        } else if let meal = AssistantActions.meal(in: input), meal != food.meal {
+            actions.tell("Check the new meal and portion before preparing the log.")
+            reviewNutrition(food.result, meal: meal)
+        } else if hasPendingLog(for: food) {
+            actions.tell("This portion already has a Log card. Review or dismiss that card first.")
+        } else {
+            actions.propose(food.proposal)
+        }
+        return true
     }
 
     /// "Actually, that was 16 oz" can refer to an unsaved draft. In that case, don't look

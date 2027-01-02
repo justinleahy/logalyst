@@ -1,6 +1,6 @@
 # Logalyst Privacy Policy
 
-_Effective January 1, 2027, updated for optional web search in Ask Logalyst_
+_Effective January 1, 2027, updated for optional web search and nutrition lookup in Ask Logalyst_
 
 Logalyst is an iPhone and Apple Watch app for logging health data into Apple Health. It was built to keep
 your data on your devices. This policy explains what the app accesses, where that data goes, and how to remove it.
@@ -17,7 +17,8 @@ your data on your devices. This policy explains what the app accesses, where tha
   or type it. If you ask to use a brand's published nutrition for a photo, Logalyst sends the brand name to
   Apple Maps to find its website, then reads that site. Your photos stay on your iPhone.
 - **Web search in Ask Logalyst** sends only the search terms you review and approve to DuckDuckGo,
-  along with standard request information. Logalyst doesn't attach your conversation or records.
+  along with standard request information. You can also approve a separate request to read nutrition
+  from a result's website. Logalyst doesn't attach your conversation or records to either request.
 
 ## Health data
 
@@ -115,6 +116,9 @@ supplies, goals, presets and log reminders. You review and confirm each change, 
 deletions. The conversation and search results stay in memory only until you close the chat or start a new
 one. Changes you've confirmed remain in the places described above.
 
+Meal suggestions compare today's recorded nutrition with your goals on your iPhone. The built-in meals
+and their estimated nutrients are part of the app. Asking for a meal idea doesn't trigger a search.
+
 ### Optional web search
 
 If you ask to search the web, Logalyst shows you an editable search box. No search request is made until you
@@ -129,6 +133,19 @@ IP addresses and other identifiers.
 Logalyst never adds Health records, saved items, preceding messages or an account identifier to a search.
 The app uses a temporary connection without stored cookies or a response cache. It shows links and snippets
 without automatically opening the sites or passing their contents to the model.
+
+**Review nutrition** reads the selected snippet on your phone. If you choose **Read nutrition from page**
+and confirm **Read Page**, Logalyst requests that page directly from the website. The site receives the
+page address, including any parameters in the result link, your IP address and the same standard request
+details described above. Its privacy policy applies. Logalyst doesn't add your search terms, conversation,
+goals or Health data to the request. It looks for a nutrition label without running the site's scripts,
+loading other pages or storing cookies.
+
+**Use for ideas** keeps the portion and nutrition values you reviewed in this chat for local comparisons.
+**Prepare log** creates a card for your review. Only tapping **Log** on the card saves the food, portion,
+nutrients and source details to Health. The source includes the website, the page address without query
+parameters or fragments, the serving description and when the values were retrieved. Closing the chat
+doesn't remove an entry you've saved.
 
 If you open a result or choose **Open DuckDuckGo**, your browser loads that page. Your browser settings and
 the site's own privacy policy apply. Closing the chat doesn't clear browser history or retract requests

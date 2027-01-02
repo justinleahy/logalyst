@@ -15,6 +15,7 @@ final class AssistantWebSearch: Identifiable {
     var query: String
     private(set) var state = State.review
     private(set) var submitted: String?
+    private(set) var reviewedFoods: [URL: AssistantWebFood] = [:]
     private let search: (String) async throws -> [WebResult]
     private var task: Task<Void, Never>?
 
@@ -25,7 +26,7 @@ final class AssistantWebSearch: Identifiable {
 
     static func requestedQuery(_ message: String) -> String? {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let lookup = text.wholeMatch(of: #/(?i)(?:(?:could|can|would) you (?:please )?|please )?(?:look up|search for|find)\s+(.+?)\s+(?:online|on the (?:web|internet))[?.!]?/#) {
+        if let lookup = text.wholeMatch(of: #/(?i)(?:(?:could|can|would) you (?:please )?|please )?(?:look up|search for|find)\s+(.+?)\s+(?:online|(?:on|from) the (?:web|internet)|(?:via|using) (?:a )?web search)[?.!]?/#) {
             return String(lookup.1).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard let instruction = text.prefixMatch(of: #/(?i)^(?:(?:could|can|would) you (?:please )?|please )?(?:\/(?:search|web)|(?:do a )?web search|search (?:the )?(?:web|internet|online)|look up online|search duckduckgo)(?:\s+for\b)?(?:\s*:\s*|\s+|$)/#) else {
@@ -60,6 +61,7 @@ final class AssistantWebSearch: Identifiable {
     func cancel() {
         task?.cancel()
         task = nil
+        reviewedFoods.removeAll()
         state = .dismissed
     }
 
@@ -67,6 +69,25 @@ final class AssistantWebSearch: Identifiable {
         cancel()
         submitted = nil
         state = .review
+    }
+
+    var results: [WebResult] {
+        if case .results(let items) = state { return items }
+        return []
+    }
+
+    /// Only foods the user reviewed for this exact set of results enter the conversation.
+    @discardableResult
+    func include(_ food: AssistantWebFood) -> Bool {
+        guard results.contains(food.result), food.hasMacros else { return false }
+        reviewedFoods[food.result.url] = food
+        return true
+    }
+
+    /// Editing a food that was already included should never leave its old values in use.
+    func updateIfIncluded(_ food: AssistantWebFood) {
+        guard reviewedFoods[food.result.url]?.result == food.result else { return }
+        reviewedFoods[food.result.url] = food.hasMacros ? food : nil
     }
 }
 
@@ -77,8 +98,8 @@ nonisolated struct WebResult: Identifiable, Equatable, Sendable {
     var snippet: String
 }
 
-/// Read one lightweight results page. No external scripts, images, linked pages, redirects or
-/// cookies. Never feed untrusted snippets back into a model that can choose actions.
+/// A search reads just the results page. An additional, explicit action can read the selected
+/// result's nutrition markup. Neither request runs scripts, follows redirects or sends cookies.
 nonisolated enum PublicSearch {
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -97,7 +118,7 @@ nonisolated enum PublicSearch {
         return parts.url!
     }
 
-    @concurrent static func results(for query: String) async throws -> [WebResult] {
+    private static func html(at url: URL, limit: Int) async throws -> String {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
@@ -106,16 +127,51 @@ nonisolated enum PublicSearch {
         configuration.timeoutIntervalForResource = 18
         let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: url(query))
+        var request = URLRequest(url: url)
         request.setValue(await FoodDatabase.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("text/html", forHTTPHeaderField: "Accept")
-        let data = try await BoundedDownload.data(for: request, session: session, maxBytes: 512_000,
+        let data = try await BoundedDownload.data(for: request, session: session, maxBytes: limit,
                                                   accepts: { $0 == "text/html" })
         try Task.checkCancellation()
-        let html = String(decoding: data, as: UTF8.self)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    @concurrent static func results(for query: String) async throws -> [WebResult] {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "StubNutritionSearch") {
+            return [WebResult(url: URL(string: "https://example.org/bean-bowl")!, title: "Bean bowl",
+                              snippet: "Per 1 bowl: 380 calories, 22 g protein, 55 g carbs, 8 g fat and 440 mg sodium.")]
+        }
+        #endif
+        let html = try await html(at: url(query), limit: 512_000)
         let matches = parse(html)
         if matches.isEmpty, !html.contains("no-results") { throw URLError(.cannotParseResponse) }
         return matches
+    }
+
+    /// Called only by the review sheet's Read Page confirmation. No search query, referrer
+    /// or Health data is added to the selected URL.
+    @concurrent static func nutrition(in result: WebResult) async throws -> WebNutritionFacts {
+        let url = result.url
+        guard destination(url.absoluteString) == url, url.absoluteString.utf8.count <= 2048 else {
+            throw URLError(.badURL)
+        }
+        let page: String
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "StubNutritionSearch") {
+            page = """
+            <script type="application/ld+json">{"@type":"Recipe","name":"Bean bowl from page",
+            "nutrition":{"@type":"NutritionInformation","servingSize":"100 g","calories":"150 kcal",
+            "proteinContent":"7 g","fatContent":"2 g","carbohydrateContent":"26 g"}}</script>
+            """
+        } else {
+            page = try await html(at: url, limit: 2_000_000)
+        }
+        #else
+        page = try await html(at: url, limit: 2_000_000)
+        #endif
+        guard let facts = WebNutritionFacts.structured(in: page) else { throw URLError(.cannotParseResponse) }
+        return facts
     }
 
     static func destination(_ href: String) -> URL? {
@@ -126,7 +182,8 @@ nonisolated enum PublicSearch {
             url = candidate.queryItems?.first(where: { $0.name == "uddg" })?.value.flatMap(URL.init(string:))
         } else { url = candidate.url }
         guard let url, url.isSecureWeb, url.user == nil, url.password == nil, url.port == nil || url.port == 443,
-              let host = url.host()?.lowercased(), !host.hasSuffix(".local"), !host.hasSuffix(".localhost"),
+              let host = url.host()?.lowercased(),
+              ![".local", ".localhost", ".internal", ".lan", ".home.arpa"].contains(where: host.hasSuffix),
               host.wholeMatch(of: #/(?:[a-z0-9-]+\.)+[a-z]{2,}/#) != nil else { return nil }
         return url
     }

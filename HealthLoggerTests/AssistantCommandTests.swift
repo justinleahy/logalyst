@@ -50,14 +50,14 @@ final class AssistantHarness {
 struct AssistantCommandTests {
     @Test func distinctToolsAndDiscoverableExamples() throws {
         let commands = AssistantCommand.allCases
-        #expect(commands.count == 22)
+        #expect(commands.count == 23)
         for command in commands {
             #expect(AssistantCommand.match(command.example) == command, "Example for \(command)")
         }
         guard #available(iOS 26.0, *) else { return }
         let harness = try AssistantHarness()
         let names = ModelResponder.tools(harness.actions, menu: commands).map(\.name)
-        #expect(Set(names).count == 28)
+        #expect(Set(names).count == 29)
         #expect(Set(names) == Set(["logNumber", "logBloodPressure", "logSymptom", "logFood", "todaySummary", "history"] + commands.map(\.rawValue)))
     }
 

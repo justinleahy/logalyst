@@ -2,6 +2,28 @@
 
 Drafts of the App Store "What's New" text, newest first. Trim to fit when submitting.
 
+## 1.2 (39) — TestFlight
+
+- Ask Logalyst “What’s a good dinner to complete my nutrition for the day?” or tap **What fits my macros
+  today?** Get meal and snack ideas based on your recorded calories, protein, carbs, fat and daily goals.
+  Expand a choice to see portions and the estimates for your day. Ask for another option to keep going.
+- Choose **Review nutrition** under a web result. Check or edit the serving and nutrients, then choose
+  **Use for ideas** to compare it with other options, or **Prepare log** to review a Health entry.
+- **Privacy update.** Reading a selected page's nutrition label requires separate approval. The website
+  receives a request for that page. Your goals and records stay on your device. See
+  [Optional web search](PRIVACY.md#optional-web-search) for details.
+
+### What to Test
+
+- Ask the dinner question, then say “I want to know a good option”. Check that you get different dinner
+  choices and no log card. Try “Something with more protein” or “Under 500 calories”.
+- Compare **Today’s macros** with Nutrition. Check that missing and partial totals are identified.
+- Ask “Search the web for black beans and rice nutrition”. Review the terms, tap **Search**, then
+  **Review nutrition**. Try **Read nutrition from page** and check the serving against the source.
+  Use two results with complete macros to compare them. Confirm that History stays unchanged.
+- Edit a serving count and choose **Prepare log**. Check the totals and source, then try **Dismiss**.
+  Repeat with **Log** and check that History shows one entry with the reviewed amounts.
+
 ## 1.2 (38) — TestFlight
 
 Ask Logalyst now offers 28 tools. On an iPhone with Apple Intelligence ready, open Log → ✦ to try them.

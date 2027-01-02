@@ -53,6 +53,8 @@ struct AssistantWebSearchTests {
         #expect(AssistantWebSearch.requestedQuery("Please search the web for A + B & C") == "A + B & C")
         #expect(AssistantWebSearch.requestedQuery("Can you look up black tea online?") == "black tea")
         #expect(AssistantWebSearch.requestedQuery("Please search for honey on the web") == "honey")
+        #expect(AssistantWebSearch.requestedQuery("Look up tofu nutrition via web search") == "tofu nutrition")
+        #expect(AssistantWebSearch.requestedQuery("Can you find the macros for rice from the web?") == "the macros for rice")
         #expect(AssistantWebSearch.requestedQuery("web search: oat flakes") == "oat flakes")
         #expect(AssistantWebSearch.requestedQuery("Search the web") == "")
         #expect(AssistantWebSearch.requestedQuery("/web tea") == "tea")
@@ -74,7 +76,8 @@ struct AssistantWebSearchTests {
         <a href="https://example.org/oats" class="result__a">Duplicate</a>
         """
         for invalid in ["file:///etc", "javascript:alert(0)", "http://unsecure.example.org", "https://127.0.0.1",
-                        "https://localhost", "https://test.local", "https://user@host.org", "https://example.org:83"] {
+                        "https://localhost", "https://test.local", "https://host.internal", "https://printer.home.arpa",
+                        "https://user@host.org", "https://example.org:83"] {
             html += "<a class=\"result__a\" href=\"\(invalid)\">Skip me</a>"
         }
         for i in 1...6 { html += "<a class=\"result__a\" href=\"https://example.net/\(i)\">Result \(i)</a>" }

@@ -220,6 +220,8 @@ struct AssistantReport: Identifiable {
     var summary: String
     var lines: [Line]
     var footnote: String?
+    var mealIdeas: AssistantMealIdeas?
+    var reviewedFood: AssistantWebFood?
 
     /// Something to tell the user in the app's own words, without a card: that nothing is recorded, or that
     /// something can't be read.
@@ -227,7 +229,7 @@ struct AssistantReport: Identifiable {
         AssistantReport(title: "", systemImage: "", summary: text, lines: [])
     }
 
-    var isNotice: Bool { lines.isEmpty }
+    var isNotice: Bool { lines.isEmpty && mealIdeas == nil }
 }
 
 /// One day's value in a report: a total, or for sleep how long.
@@ -260,6 +262,7 @@ final class AssistantActions {
     /// Shows what was read from Health.
     var show: (AssistantReport) -> Void = { _ in }
     var reviewSearch: (AssistantWebSearch) -> Void = { _ in }
+    var reviewedWebFoods: () -> [AssistantWebFood] = { [] }
     /// Kept separately so a multiline message can never turn into a different search request.
     var currentMessage: String?
     /// The user's latest messages. Nil skips the checks against it.

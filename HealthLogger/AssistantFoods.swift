@@ -84,7 +84,7 @@ extension AssistantActions {
             let list = matches.prefix(5).map { $0.names.last ?? $0.name }.formatted(.list(type: .or))
             throw AssistantRequestError("Several saved foods match. Which one do you mean, \(list)?")
         case .none:
-            throw AssistantRequestError("There's no saved food or recipe called “\(name)”. Add it in Nutrition or give me a name and the nutrition per serving.")
+            throw AssistantRequestError("There's no saved food or recipe called “\(name)”. Add it in Nutrition, give me the nutrition per serving, or ask “Search the web for” followed by the food name.")
         }
     }
 
@@ -174,10 +174,17 @@ extension AssistantActions {
         let amounts = item.amounts(in: text)
         guard amounts.count <= 1 else { throw AssistantRequestError("Which portion should I look up?") }
         let portion = try Self.portion(item.portion, amount: amounts.first ?? AssistantAmount(value: 1, unit: ""))
+        return showNutrition(portion, for: text)
+    }
+
+    @discardableResult func showNutrition(_ portion: FoodPortion, for text: String,
+                                          reviewed: AssistantWebFood? = nil) -> String {
         let lines: [AssistantReport.Line] = FoodNutrient.metrics.compactMap { metric in
             guard let unit = metric.unitOptions.first else { return nil }
             let coverage = portion.coverage(of: metric.id)
-            let value = portion.knownAmount(of: metric.id).map(unit.format) ?? "Unavailable"
+            let value = portion.knownAmount(of: metric.id).map { amount in
+                reviewed == nil ? unit.format(amount) : AssistantWebFood.format(amount, in: unit)
+            } ?? "Unavailable"
             return AssistantReport.Line(label: metric.name, value: value,
                                         note: coverage.isPartial ? "Partial" : coverage.isUncertain ? "Coverage unknown" : nil)
         }
@@ -186,7 +193,10 @@ extension AssistantActions {
            let row = lines.first(where: { $0.label == metric.name }) {
             summary += "\n\(row.label) · \(row.value)" + (row.note.map { " · \($0)" } ?? "")
         }
-        show(AssistantReport(title: "Saved nutrition", systemImage: "fork.knife", summary: summary, lines: lines))
+        show(AssistantReport(title: reviewed == nil ? "Saved nutrition" : "Reviewed nutrition",
+                             systemImage: "fork.knife", summary: summary, lines: lines,
+                             footnote: reviewed?.portion.source.map { "Uses the values you reviewed from \($0.provider)." },
+                             reviewedFood: reviewed))
         return summary
     }
 
