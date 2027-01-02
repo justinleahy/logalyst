@@ -11,6 +11,15 @@ extension AssistantActions {
     }
 
     func goalProgress(_ text: String) async throws {
+        if text.lowercased().contains(#/\b(?:macros|macronutrients)\b/#) {
+            let balances = try await macroBalances()
+            let summary = balances.contains { $0.remaining != nil }
+                ? "Here’s how today’s recorded macros compare with your goals."
+                : "I don’t have complete macro totals for today."
+            show(AssistantReport(title: "Today’s macros", systemImage: "target", summary: summary,
+                                 lines: balances.map(\.line), footnote: Self.coverageNote))
+            return
+        }
         let (metric, unit, goal) = try target(text)
         let day = try await health.dailyTotals(for: metric, days: 1).last
         let isLimit = metric.dailyGoal?.isLimit == true

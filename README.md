@@ -240,6 +240,13 @@ iPhones that have used Logalyst before go straight to the app.
   - **Ask about food and goals.** Try “How many calories are in two servings of my oatmeal?”, “Where did most
     of my sodium come from today?” or “How much protein is left to reach my goal?” Nutrition totals use every
     source Health shares. The source breakdown covers only Logalyst entries. Unknown amounts stay unknown.
+  - **Find a meal for today.** Tap **What fits my macros today?** or ask “What’s a good dinner to complete
+    my nutrition for the day?” Logalyst compares portions with your daily calorie, protein and carbohydrate
+    targets and fat limit. It uses only recorded totals without known gaps. If none are available, it gives
+    general ideas. Expand an option to see the portions and how that choice would change the day. Try
+    “Another option”, “Something with more protein” or “A vegan dinner under 500 calories”. The built-in
+    options use [USDA FoodData Central](https://fdc.nal.usda.gov/download-datasets/) estimates. Asking for
+    ideas doesn't log a meal or start a search.
   - **Review activity and patterns.** Ask for today's summary, a weekly report, your highest step count, a
     weekday breakdown of headache logs, goal consistency or a comparison between two periods. Try “Show my
     weight from December 1 through December 15”. Written and ISO dates include both endpoints. Date windows
@@ -259,7 +266,15 @@ iPhones that have used Logalyst before go straight to the app.
     or edit the terms and tap **Search** to send them to DuckDuckGo. The app attaches no chat history, saved
     foods or Health records. The [privacy policy](PRIVACY.md#optional-web-search) describes the request.
     Results show up to five HTTPS links with snippets. If the results page can't be read, open the same query
-    in your browser or edit it and try again. Result text is never sent to the model or used to change data.
+    in your browser or edit it and try again. Result text is never sent to the model.
+  - **Use nutrition from a result.** Tap **Review nutrition** or say “Log the first result for dinner”.
+    Check the food, serving and values against the source. **Read nutrition from page** lets you approve a
+    request to the selected site for a [structured nutrition label](https://schema.org/NutritionInformation).
+    If the label is missing, enter the values yourself and leave unknown fields blank. **Use for ideas**
+    compares reviewed portions with today's macros and includes them in this chat's meal suggestions.
+    It needs calories, protein, carbs and total fat. Try “How much sodium is in the first option?” or
+    “Log that” after reviewing a single web food. **Prepare log** also works with partial nutrition.
+    Check the totals and source on the card, then tap **Log** to save the portion to Health.
 - **Tip Jar:** in **Options → Tip Jar**, optional tips (consumable in-app purchases) support the app. They don't
   unlock anything.
 

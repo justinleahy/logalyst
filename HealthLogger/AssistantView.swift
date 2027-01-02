@@ -18,9 +18,7 @@ struct AssistantView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let conversation, !conversation.messages.isEmpty {
                         ForEach(conversation.messages) { message in
-                            MessageView(message: message, isWriting: conversation.isResponding
-                                            && message.id == conversation.messages.last?.id,
-                                        confirm: conversation.confirm, dismiss: conversation.dismiss)
+                            MessageView(message: message, conversation: conversation)
                         }
                     } else {
                         introduction
@@ -33,6 +31,11 @@ struct AssistantView: View {
             .safeAreaInset(edge: .bottom) { composer }
             .navigationTitle("Ask Logalyst")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: Binding(get: { conversation?.nutritionReview }, set: { conversation?.nutritionReview = $0 })) { draft in
+                if let conversation {
+                    WebNutritionReview(draft: draft, conversation: conversation)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
@@ -100,7 +103,7 @@ struct AssistantView: View {
             let amount = health.presets(for: .water, in: option).first ?? option.defaultValue
             water = "Log \(option.format(amount)) of water"
         }
-        return [water, "How am I doing today?", "How much water did I drink this week?",
+        return [water, "How am I doing today?", "What fits my macros today?", "How much water did I drink this week?",
                 "Give me a weekly report", "Search the web"]
     }
 
@@ -142,10 +145,8 @@ struct AssistantView: View {
 private struct MessageView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let message: AssistantConversation.Message
-    /// Whether the reply is still being written.
-    let isWriting: Bool
-    let confirm: (AssistantProposal) -> Void
-    let dismiss: (AssistantProposal) -> Void
+    let conversation: AssistantConversation
+    private var isWriting: Bool { conversation.isResponding && message.id == conversation.messages.last?.id }
 
     var body: some View {
         switch message.role {
@@ -174,14 +175,19 @@ private struct MessageView: View {
                         .padding(.vertical, 8)
                         .accessibilityLabel("Logalyst is answering")
                 }
-                if let search = message.search { WebSearchCard(search: search) }
-                ForEach(message.reports.filter { !$0.isNotice }) { ReportCard(report: $0) }
+                if let search = message.search {
+                    WebSearchCard(search: search) { conversation.reviewNutrition($0) }
+                }
+                ForEach(message.reports.filter { !$0.isNotice }) {
+                    ReportCard(report: $0, conversation: conversation)
+                }
                 ForEach(message.proposals) { proposal in
-                    ProposalCard(proposal: proposal, confirm: { confirm(proposal) }, dismiss: { dismiss(proposal) })
+                    ProposalCard(proposal: proposal, confirm: { conversation.confirm(proposal) },
+                                 dismiss: { conversation.dismiss(proposal) })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, textSize.isAccessibilitySize ? 0 : 40)
+            .padding(.trailing, textSize.isAccessibilitySize || message.reports.contains { $0.mealIdeas != nil } ? 0 : 40)
         }
     }
 }
@@ -252,17 +258,19 @@ private struct ProposalCard: View {
 /// What was read from Health to answer a question.
 private struct ReportCard: View {
     let report: AssistantReport
+    let conversation: AssistantConversation
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(report.title, systemImage: report.systemImage).font(.headline)
-            ForEach(report.lines) { line in
-                LabeledContent {
-                    Text(line.value)
-                } label: {
-                    Text(line.label)
-                    if let note = line.note { Text(note) }
+            if let ideas = report.mealIdeas {
+                MealOptionsView(ideas: ideas, conversation: conversation).tint(.primary)
+                if !report.lines.isEmpty {
+                    DisclosureGroup("Today’s macros") { readings }
+                        .tint(.primary)
                 }
+            } else {
+                readings
             }
             if let footnote = report.footnote {
                 Text(footnote).font(.footnote).foregroundStyle(.secondary)
@@ -273,11 +281,93 @@ private struct ReportCard: View {
         .background(.background.secondary, in: .rect(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }
     }
+
+    private var readings: some View {
+        ForEach(report.lines) { line in
+            LabeledContent {
+                Text(line.value)
+            } label: {
+                Text(line.label)
+                if let note = line.note { Text(note) }
+            }
+        }
+    }
+}
+
+/// Expanding an idea is a local comparison. It neither creates a log nor adds up alternatives.
+private struct MealOptionsView: View {
+    let ideas: AssistantMealIdeas
+    let conversation: AssistantConversation
+
+    var body: some View {
+        Text("Choose one to see portions and how it fits.")
+            .font(.subheadline).foregroundStyle(.secondary)
+        ForEach(ideas.options) { idea in
+            Divider()
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let food = idea.reviewed {
+                        LabeledContent(food.meal.title, value: food.portion.amountText)
+                        if conversation.reviewedFoods.contains(where: { $0.portion.id == food.portion.id }) {
+                            let pending = conversation.hasPendingLog(for: food)
+                            Button(pending ? "Log prepared" : "Prepare log") { conversation.prepareReviewedFood(food) }
+                                .buttonStyle(.bordered)
+                                .disabled(conversation.isResponding || pending)
+                        }
+                    }
+                    ForEach(idea.portions, id: \.ingredient.name) { item in
+                        LabeledContent(item.ingredient.name, value: "\(item.grams) g")
+                    }
+                    let known = ideas.balances.filter { $0.remaining != nil }
+                    if !known.isEmpty {
+                        Text("Estimated day after this option").fontWeight(.medium).padding(.top, 4)
+                        ForEach(known, id: \.macro) { balance in
+                            LabeledContent(balance.macro.label, value: balance.difference(after: idea))
+                        }
+                    }
+                }
+                .font(.subheadline).monospacedDigit().padding(.vertical, 6)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    let calories = Text("≈ \(MealMacro.calories.unit.format(idea.amount(.calories)))")
+                        .font(.subheadline.weight(.medium))
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text(idea.name).fixedSize()
+                            Spacer(minLength: 5)
+                            calories.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(idea.name)
+                            calories
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    if let food = idea.reviewed, let source = food.portion.source {
+                        Text("\(food.portion.amountText) · \(source.provider)").font(.footnote)
+                    }
+                    Text([MealMacro.protein, .carbs, .fat].map {
+                        "\($0.unit.format(idea.amount($0))) \($0 == .fat ? "fat" : $0.label.lowercased())"
+                    }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(Color.secondary)
+                    let over = ideas.exceeds(idea)
+                    if !over.isEmpty {
+                        Text("Would exceed your \(over.formatted(.list(type: .and)))")
+                            .font(.footnote.weight(.medium))
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+            }
+        }
+        Divider()
+    }
 }
 
 /// Never make a network request on appear, on a keystroke, or in response to a tool invocation.
 private struct WebSearchCard: View {
     @Bindable var search: AssistantWebSearch
+    let reviewNutrition: (WebResult) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -321,6 +411,11 @@ private struct WebSearchCard: View {
                         .multilineTextAlignment(.leading)
                     }
                     .accessibilityIdentifier("Public Search Result")
+                    Button(search.reviewedFoods[result.url] == nil ? "Review nutrition" : "Edit reviewed nutrition") {
+                        reviewNutrition(result)
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.subheadline)
                 }
                 more
             case .failed(let reason):

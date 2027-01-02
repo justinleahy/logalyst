@@ -12,8 +12,9 @@ final class AssistantUITests: XCTestCase {
         app = XCUIApplication()
     }
 
-    private func openAssistant(largeText: Bool = false) {
+    private func openAssistant(largeText: Bool = false, nutritionSearch: Bool = false) {
         app.launchArguments = ["-StubAssistant", "YES"]
+        if nutritionSearch { app.launchArguments += ["-StubNutritionSearch", "YES"] }
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
         // A simulator new to the app starts with onboarding.
@@ -63,6 +64,49 @@ final class AssistantUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ask about what you've logged, or say what to log."].waitForExistence(timeout: 3))
     }
 
+    func testDinnerQuestionAndFollowUpGiveDifferentIdeasWithoutLogging() throws {
+        openAssistant()
+        say("What’s a good dinner to complete my nutrition for the day")
+        let ideas = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Logalyst: For dinner,'"))
+        XCTAssertTrue(ideas.firstMatch.waitForExistence(timeout: 6))
+        let first = ideas.firstMatch.label
+        say("I want to know a good option")
+        let alternative = ideas.matching(NSPredicate(format: "label != %@", first)).firstMatch
+        XCTAssertTrue(alternative.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Dismiss"].exists)
+        XCTAssertFalse(app.buttons["Search"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Dinner follow-up"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testMacroShortcutShowsPortionsAndTheEffectOfOneOption() throws {
+        openAssistant()
+        say("Log 35 g of protein")
+        let save = app.buttons["Log Protein, 35 g"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let logged = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Logged'")).firstMatch
+        XCTAssertTrue(logged.waitForExistence(timeout: 5))
+        app.buttons["New Chat"].tap()
+        app.buttons["What fits my macros today?"].tap()
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'kcal' AND label CONTAINS 'protein'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Options from today's macros"
+        shot.lifetime = .keepAlways
+        add(shot)
+        first.tap()
+        let projection = app.staticTexts["Estimated day after this option"]
+        XCTAssertTrue(projection.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Dismiss"].exists)
+        let detail = XCTAttachment(screenshot: app.screenshot())
+        detail.name = "One portion compared with the day"
+        detail.lifetime = .keepAlways
+        add(detail)
+    }
+
     func testSearchReviewAtLargestTextSize() throws {
         openAssistant(largeText: true)
         say("Search the web for oats")
@@ -108,6 +152,143 @@ final class AssistantUITests: XCTestCase {
         app.buttons["Dismiss"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Search dismissed"].waitForExistence(timeout: 3))
         XCTAssertFalse(field.exists)
+    }
+
+    func testReviewedWebFoodCanBeComparedThenLoggedOnce() throws {
+        openAssistant(nutritionSearch: true)
+        say("Look up bean bowl nutrition online")
+        XCTAssertFalse(app.buttons["Review nutrition"].exists)
+        app.buttons["Search"].tap()
+        let review = app.buttons["Review nutrition"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 4))
+        review.tap()
+        let use = app.buttons["Use for ideas"]
+        XCTAssertTrue(use.waitForExistence(timeout: 4))
+        XCTAssertTrue(use.isEnabled)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Bean bowl,'")).firstMatch.exists)
+        let source = XCTAttachment(screenshot: app.screenshot())
+        source.name = "Checking the selected nutrition result"
+        source.lifetime = .keepAlways
+        add(source)
+        use.tap()
+        let idea = app.buttons.matching(NSPredicate(format:
+            "label CONTAINS 'Bean bowl' AND label CONTAINS '380 kcal' AND label CONTAINS '22 g protein'")).firstMatch
+        XCTAssertTrue(idea.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Dismiss"].exists)
+        idea.tap()
+        let prepare = app.buttons["Prepare log"].firstMatch
+        XCTAssertTrue(prepare.waitForExistence(timeout: 3))
+        prepare.tap()
+        let log = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Bean bowl,'")).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 4))
+        for part in ["1 bowl", "example.org", "380 kcal", "22 g", "55 g", "8 g", "440 mg"] {
+            XCTAssertTrue(log.label.contains(part), log.label)
+        }
+        let confirmation = XCTAttachment(screenshot: app.screenshot())
+        confirmation.name = "Web food review before Health"
+        confirmation.lifetime = .keepAlways
+        add(confirmation)
+        log.tap()
+        XCTAssertTrue(app.staticTexts["Logged"].waitForExistence(timeout: 5))
+        XCTAssertFalse(log.exists)
+    }
+
+    func testWebNutritionOrdinalOpensAnEditableReviewOnly() throws {
+        openAssistant(nutritionSearch: true)
+        say("Search the web for bean bowl nutrition")
+        app.buttons["Search"].tap()
+        XCTAssertTrue(app.buttons["Review nutrition"].firstMatch.waitForExistence(timeout: 5))
+        say("Log the first result for dinner")
+        XCTAssertTrue(app.navigationBars["Review nutrition"].waitForExistence(timeout: 5))
+        let count = app.textFields["Web nutrition Servings"]
+        XCTAssertTrue(count.waitForExistence(timeout: 3))
+        count.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5)).tap()
+        count.typeText(XCUIKeyboardKey.delete.rawValue + "2")
+        XCTAssertEqual(count.value as? String, "2")
+        app.buttons["Finish nutrition edit"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '760 kcal' AND label CONTAINS '44 g protein'")).firstMatch.waitForExistence(timeout: 3))
+        app.buttons["Prepare log"].tap()
+        let log = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Bean bowl,'")).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 5))
+        for part in ["2 × 1 bowl", "Dinner", "760 kcal", "44 g"] {
+            XCTAssertTrue(log.label.contains(part), log.label)
+        }
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertFalse(log.exists)
+        XCTAssertTrue(app.staticTexts["Not logged"].waitForExistence(timeout: 3))
+    }
+
+    func testPageApprovalReplacesSnippetAndLogThatUsesReviewedServing() throws {
+        openAssistant(nutritionSearch: true)
+        say("Search the web for bean bowl nutrition")
+        app.buttons["Search"].tap()
+        XCTAssertTrue(app.buttons["Review nutrition"].firstMatch.waitForExistence(timeout: 5))
+        say("Which of these results fits my macros?")
+        let page = app.buttons["Read nutrition from page"]
+        XCTAssertTrue(page.waitForExistence(timeout: 4))
+        let food = app.textFields["Web nutrition Food"]
+        XCTAssertEqual(food.value as? String, "Bean bowl")
+        page.tap()
+        let read = app.buttons["Read Page"]
+        XCTAssertTrue(read.waitForExistence(timeout: 3))
+        XCTAssertEqual(food.value as? String, "Bean bowl")
+        read.tap()
+        let updated = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '150 kcal' AND label CONTAINS '7 g protein'")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 4))
+        XCTAssertEqual(food.value as? String, "Bean bowl from page")
+        XCTAssertEqual(app.textFields["Web nutrition One serving"].value as? String, "100 g")
+        app.buttons["Use for ideas"].tap()
+        let choice = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bean bowl from page' AND label CONTAINS '150 kcal'")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 4))
+        say("How much protein does it have?")
+        let facts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Bean bowl from page' AND label CONTAINS 'Protein · 7 g'")).firstMatch
+        XCTAssertTrue(facts.waitForExistence(timeout: 4))
+        say("Log that")
+        let log = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Bean bowl from page,'")).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 4))
+        XCTAssertTrue(log.label.contains("150 kcal") && log.label.contains("100 g") && log.label.contains("example.org"))
+        XCTAssertFalse(log.label.contains("Sodium") || log.label.contains("380 kcal"))
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Not logged"].waitForExistence(timeout: 3))
+    }
+
+    func testWebNutritionCanBeReviewedAndCancelledAtLargestTextSize() throws {
+        openAssistant(largeText: true, nutritionSearch: true)
+        say("Search the web for bean bowl nutrition")
+        let search = app.buttons["Search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 4))
+        for _ in 0..<4 where !search.isHittable { app.swipeUp() }
+        search.tap()
+        let review = app.buttons["Review nutrition"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !review.isHittable { app.swipeUp() }
+        review.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 4))
+        let portion = app.textFields["Web nutrition One serving"]
+        for _ in 0..<6 {
+            if portion.exists && portion.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(portion.isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Reviewing a web serving at maximum Dynamic Type"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let use = app.buttons["Use for ideas"]
+        for _ in 0..<12 {
+            if use.exists && use.isHittable && app.buttons["Prepare log"].isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(use.isHittable && app.buttons["Prepare log"].isHittable)
+        let controls = XCTAttachment(screenshot: app.screenshot())
+        controls.name = "Review actions at maximum Dynamic Type"
+        controls.lifetime = .keepAlways
+        add(controls)
+        cancel.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Edit reviewed nutrition"].firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log Bean bowl,'")).firstMatch.exists)
     }
 
     func testExamplesPrepareAnEditableDraft() throws {
